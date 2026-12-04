@@ -721,14 +721,18 @@ function captureFrame() {
   els.canvas.width = w;
   els.canvas.height = h;
   const ctx = els.canvas.getContext("2d");
-  ctx.drawImage(els.video, 0, 0, w, h);
+  // Downscale big camera frames so the upload stays well under the host's size limit.
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w, h));
+  els.canvas.width = Math.round(w * scale);
+  els.canvas.height = Math.round(h * scale);
+  ctx.drawImage(els.video, 0, 0, els.canvas.width, els.canvas.height);
 
   clearResults();
   hideError();
 
   releaseObjectUrl();
   state.source = "camera";
-  state.dataUrl = els.canvas.toDataURL("image/jpeg", 0.9);
+  state.dataUrl = els.canvas.toDataURL("image/jpeg", JPEG_QUALITY);
   state.file = null;
 
   els.preview.src = state.dataUrl;
@@ -784,10 +788,54 @@ async function analyze() {
   }
 }
 
-function sendForAnalysis() {
+// Phone photos are often 4-10 MB, but the hosting platform (Vercel) rejects request
+// bodies over ~4.5 MB before the app ever sees them. The scan model doesn't need more
+// than ~1600 px, so big photos are shrunk in the browser before upload.
+const MAX_IMAGE_SIDE = 1600;
+const JPEG_QUALITY = 0.85;
+const SHRINK_ABOVE_BYTES = 1.5 * 1024 * 1024;
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("unreadable image"));
+    };
+    img.src = url;
+  });
+}
+
+async function shrinkImage(file) {
+  let img;
+  try {
+    img = await loadImage(file);
+  } catch (_e) {
+    return file; // let the server give its usual message
+  }
+  const longest = Math.max(img.naturalWidth, img.naturalHeight);
+  if (file.size <= SHRINK_ABOVE_BYTES && longest <= MAX_IMAGE_SIDE) {
+    return file; // already small: send as-is
+  }
+  const scale = Math.min(1, MAX_IMAGE_SIDE / longest);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
+  return blob && blob.size < file.size ? blob : file;
+}
+
+async function sendForAnalysis() {
   if (state.source === "file") {
+    const image = await shrinkImage(state.file);
     const form = new FormData();
-    form.append("image", state.file);
+    form.append("image", image, "photo.jpg");
     return fetch("/analyze", { method: "POST", body: form });
   }
   // camera path

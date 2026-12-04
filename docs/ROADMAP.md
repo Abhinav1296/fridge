@@ -1,5 +1,11 @@
 # SmartFridge → **Zero-Waste Kitchen Agent** — Capstone Roadmap
 
+> **Status (December 2026): done — v1.0.** This is the original plan, kept for the record.
+> The product was named **Frost**. Built: Phases 0, 1 and 2 in full, and from Phase 3 the
+> semantic recipe search, live updates (Socket.IO), Docker, CI and the `/health` check.
+> **Not built:** user accounts / shared households, background jobs (RQ + Redis), and the
+> extra observability items. See the README's "Project status" section for the summary.
+
 A plan to turn the current SmartFridge Vision app into something **unique, sophisticated,
 and defensible in front of faculty** — without breaking the clean software app you already
 have. Working name for the upgraded product: **PantryPilot** (rename optional).

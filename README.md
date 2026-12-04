@@ -1,34 +1,43 @@
-# SmartFridge Vision
+# Frost — SmartFridge Vision
 
-**A smart-fridge system, built one layer at a time.** At its core: you give it a
-photo of your fridge or box contents — by **file upload** or a **live webcam
-snapshot** — and it returns a structured inventory with **per-item freshness**,
-powered by a vision-language model. On top of that it keeps a **live inventory** and
-**scan history**, and turns what you have into **recipe, use-soon, and shopping
-suggestions** via a small ingredient-embedding model the project trains itself.
+**A zero-waste kitchen app with an AI agent.** Snap a photo of your fridge — by **file
+upload**, **phone/webcam** — and it returns a structured inventory with **per-item
+freshness**, powered by a vision-language model. On top of that, **Chef** (a tool-using
+AI agent) plans your meals, keeps a shopping list, warns you before food spoils, and only
+changes your fridge after you confirm. Recipe matching runs on an **ingredient-embedding
+model the project trains itself** (3-way ensemble, 76.67% cuisine accuracy).
 
-See [Out of scope / coming next](#out-of-scope--coming-next) for what's still ahead.
+**Status: feature-complete (v1.0, December 2026).** See [Project status](#project-status)
+for what's done and the ideas left for the future.
 
 ---
 
 ## What you get
 
-- A **My Fridge** home view showing your **current inventory** at a glance — a total,
-  a freshness breakdown, a "use these first" nudge for anything spoiled or about to go,
-  and items grouped by category. See [What's in my fridge now](#whats-in-my-fridge-now).
-- Two input paths for scanning: drag-and-drop / file-picker upload, and a live webcam
-  capture.
-- Each detected item rendered as a card: **name, count, category**, a colour-coded
-  **freshness badge** (green = fresh, teal = ripe, amber = use soon, red = spoiled,
-  grey = unknown), a **confidence** chip, and free-text notes.
-- Anything the model can't identify (opaque bags, heavy occlusion) is listed
-  separately under **"Needs your input"** instead of being guessed.
-- A **History** tab that records every scan — what was found and **when** — so you can
-  look back at previous inventories. See [Inventory history](#inventory-history).
-- A **Suggestions** tab that turns your current inventory into **recipe ideas**, a
-  **"use soon"** list, and a short **shopping list** — ranked by a small ingredient-
-  embedding model the project trains itself. You can also enter **"use by" dates** for
-  perishables so nothing quietly expires. See [Suggestions & the recommender](#suggestions--the-recommender).
+The **Frost** UI works on laptop (frosted-glass sidebar) and phone (glass tab bar with a
+big Scan button), with a manual light/dark toggle. Sections:
+
+- **My Fridge** — your current inventory at a glance: freshness rings/breakdown, a
+  "use these first" nudge, items grouped by category, "use by" tracking for perishables.
+- **Scan** — upload or webcam capture → item cards with name, count, category, colour-coded
+  **freshness** and confidence; anything unidentifiable goes to **"Needs your input"**.
+  Also **barcode lookup** (Open Food Facts) and **receipt scan** (paste a bill → items).
+- **Recipes** — "cook now" ideas ranked by what you have and what's expiring, plus
+  **semantic search** ("something creamy and warm" finds Paneer Butter Masala) and
+  "find similar". **Cook mode**: step-by-step with timers and ingredient substitutions;
+  "I cooked this" lowers the inventory and can save leftovers.
+- **Chef** — chat with the AI agent. It answers from your real fridge, remembers your
+  diet/allergies, adds to the shopping list, posts proactive alerts ("milk is past its
+  best"), and **proposes** fridge changes that you Confirm. Works offline (simpler
+  rule-based answers) if the AI is unreachable.
+- **Plan** — a waste- and cost-minimising meal plan (ILP optimiser with a greedy
+  fallback), **Autopilot week** under a ₹ budget, and a nutrition dashboard.
+- **Cart** — the shopping list, plus **smart restock** alerts based on how fast you use
+  things.
+- **Insights** — waste & spend analytics (waste rate, money wasted, weekly trend) and the
+  full scan history.
+- **Live updates** across open tabs (Socket.IO), a `/health` check, automatic tests on
+  every push (GitHub Actions), and a Docker setup.
 
 ---
 
@@ -75,7 +84,7 @@ Then set `VISION_API_KEY` to your key. Create a free OpenRouter key at
 ```dotenv
 VISION_API_KEY=your_key_here
 VISION_BASE_URL=https://openrouter.ai/api/v1
-VISION_MODEL=inclusionai/ling-3.0-flash-vl:free
+VISION_MODEL=nvidia/nemotron-3.5-super-vl:free
 ```
 
 > **Free-tier note:** OpenRouter's `:free` models have rate limits (and some require a
@@ -95,6 +104,32 @@ same server with debug reload enabled.)
 
 Upload a produce photo or capture one from your webcam, press **Analyze image**, and
 within a few seconds you'll see the inventory cards.
+
+### Scanning stopped working?
+
+The scan (and Chef, which borrows the same models) runs on **free** AI models. Free models
+get retired or go paid-only every few weeks, so this *will* happen from time to time; it
+isn't a bug in the app. Fix it in two minutes:
+
+```powershell
+python scripts/check_vision.py
+```
+
+It tests each model in your `.env`, marks dead ones **GONE** (or **BUSY** if just rate
+limited), and lists the free vision models available today. Copy one of those into the
+dead `VISION_MODEL*` line in `.env` and restart the app.
+
+**On the deployed site (Vercel)** the app does *not* read your `.env` — it uses the
+values saved in Vercel. Change the same `VISION_*` variables in the Vercel dashboard
+(**Project → Settings → Environment Variables**), then **Redeploy** (env changes only
+apply to new deployments).
+
+To make this rare: keep `VISION_MODEL_2=openrouter/free` (OpenRouter's auto-router always
+picks a free image model that is currently up) and keep **slot 4 on a different provider**
+(e.g. Groq) so one company's outage or daily free limit can't take scanning down. For a
+truly maintenance-free setup, add a few dollars of credit on OpenRouter and use a cheap
+*paid* vision model (no `:free` suffix) — paid ids don't get pulled, and a scan costs a
+fraction of a cent.
 
 ---
 
@@ -117,14 +152,14 @@ compatible **vision** provider:
 
 - **OpenRouter (default)** — aggregates many providers; `:free` models cost nothing.
   `VISION_BASE_URL=https://openrouter.ai/api/v1`
-  `VISION_MODEL=inclusionai/ling-3.0-flash-vl:free`
+  `VISION_MODEL=nvidia/nemotron-3.5-super-vl:free`
   Browse current free vision models at <https://openrouter.ai/models> (filter by
-  **input: image** and **price: free**). Other free vision ids seen recently:
-  `nex-agi/nex-n2.5-mini:free`, `nex-agi/nex-n2.5-pro:free`.
+  **input: image** and **price: free**), or just run `python scripts/check_vision.py`.
+  `openrouter/free` is an auto-router that picks any free image model that's up.
 
 - **Groq**
   `VISION_BASE_URL=https://api.groq.com/openai/v1`
-  `VISION_MODEL=meta-llama/llama-4-scout-17b-16e-instruct`
+  `VISION_MODEL=qwen/qwen3.8-27b`
 
 - **Google Gemini** (OpenAI-compatible endpoint)
   `VISION_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`
@@ -168,9 +203,9 @@ duplicate attempts are skipped so no call is wasted.
   ```dotenv
   VISION_API_KEY=your_openrouter_key
   VISION_BASE_URL=https://openrouter.ai/api/v1
-  VISION_MODEL=inclusionai/ling-3.0-flash-vl:free
-  VISION_MODEL_2=nex-agi/nex-n2.5-pro:free
-  VISION_MODEL_3=nex-agi/nex-n2.5-mini:free
+  VISION_MODEL=nvidia/nemotron-3.5-super-vl:free
+  VISION_MODEL_2=openrouter/free
+  VISION_MODEL_3=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
   ```
 
 - **Fall back to a different key** (e.g. when one hits its daily cap) — set the key:
@@ -184,7 +219,7 @@ duplicate attempts are skipped so no call is wasted.
   ```dotenv
   VISION_API_KEY_4=your_groq_key
   VISION_BASE_URL_4=https://api.groq.com/openai/v1
-  VISION_MODEL_4=meta-llama/llama-4-scout-17b-16e-instruct
+  VISION_MODEL_4=qwen/qwen3.8-27b
   ```
 
 > Want more than three fallbacks? Bump `_MAX_ATTEMPTS` in `vision_service.py` and add the
@@ -196,32 +231,39 @@ duplicate attempts are skipped so no call is wasted.
 
 ```
 capstone/
-├── app.py               # Flask web layer: routing, image guards, error mapping
-├── vision_service.py    # Vision integration (framework-agnostic) + robust JSON parsing
-├── storage.py           # SQLite/Turso persistence: history + perishables (framework-agnostic)
-├── recommender.py       # Recipe / use-soon / shopping engine (framework-agnostic, pure-Python)
-├── build_embeddings.py  # OFFLINE trainer for the ingredient embeddings (uses numpy)
-├── data/
-│   ├── recipes.json              # Recipe corpus for the recommender
-│   ├── ingredient_aliases.json   # Synonym → canonical ingredient map
-│   └── ingredient_embeddings.json# Trained ingredient vectors (built offline)
-├── templates/
-│   └── index.html       # Single-page UI (My Fridge / Suggestions / Upload / Webcam / History)
-├── static/
-│   ├── style.css        # Responsive, mobile-friendly styles + freshness badges
-│   └── app.js           # Upload, webcam capture, fetch, suggestions, and rendering
-├── vercel.json          # Vercel serverless deploy config
-├── requirements.txt     # Runtime deps (no numpy — keeps Vercel light)
-├── requirements-ml.txt  # OFFLINE-only deps for retraining embeddings (numpy)
-├── .env.example         # Config template (copy to .env)
-├── smartfridge.db       # Local history database (auto-created, git-ignored)
-└── README.md
+├── app.py               # Flask + Socket.IO web layer: routes, image guards, error mapping
+├── vision_service.py    # Vision model calls + fallbacks + robust JSON parsing
+├── storage.py           # SQLite/Turso persistence (scans, perishables, waste, memory, cart…)
+├── recommender.py       # Recipe / use-soon / shopping ranking on the trained embeddings
+├── vectorstore.py       # Semantic recipe search (hybrid vector + lexical)
+├── agent.py             # Chef: tool-using ReAct agent (native tools or JSON-action fallback)
+├── offline_agent.py     # Rule-based Chef used when no AI model is reachable
+├── kitchen.py           # Carries out confirmed Chef actions on the fridge
+├── watcher.py           # Proactive briefings (expiry alerts) after scans / on a timer
+├── preferences.py       # Diet / allergy / dislike memory → recipe filtering
+├── optimizer.py         # Zero-waste meal planner (ILP via PuLP, greedy fallback)
+├── budget.py            # ₹ price table for Autopilot week / cost estimates
+├── restock.py           # Consumption rate → "running out" alerts
+├── cookmode.py          # Step-by-step cook mode + ingredient substitutions
+├── receipts.py          # Receipt text → grocery items
+├── nutrition.py         # Open Food Facts nutrition + barcode lookup
+├── analytics.py         # Waste & spend analytics
+├── build_embeddings.py  # Small teaching trainer (the shipped model comes from training/)
+├── training/            # OFFLINE training pipeline for the shipped embeddings (see its README)
+├── scripts/
+│   └── check_vision.py  # "Is scanning working?" health check for the vision models
+├── data/                # recipes, ingredient aliases, trained embeddings (900-dim)
+├── templates/ static/   # The Frost single-page UI
+├── tests/               # pytest suite (300+ tests, run in CI)
+├── docs/ROADMAP.md      # The original plan + what was built
+├── Dockerfile, docker-compose.yml, vercel.json, .github/workflows/ci.yml
+├── requirements*.txt    # runtime / dev / ML / training deps
+└── .env.example         # Config template (copy to .env)
 ```
 
-**Design note:** all vision logic lives in `vision_service.analyze_image(image_bytes)
--> dict`, all persistence in `storage.py`, and all recommendation logic in
-`recommender.recommend(...)` — **none has a Flask dependency**. A future agent layer can
-call them directly without touching the web code; that's the seam that keeps this modular.
+**Design note:** every core module (`vision_service`, `storage`, `recommender`, `agent`,
+`optimizer`, …) is **framework-agnostic** — none imports Flask. `app.py` is a thin web
+layer on top, which keeps the core easy to test and reuse.
 
 ### How an analysis flows
 
@@ -248,7 +290,7 @@ provider details are logged **server-side only** — never shown to the user.
 
 ## What's in my fridge now
 
-The **My Fridge** tab (the home view) answers the everyday question — *what's in my
+The **My Fridge** section (the home view) answers the everyday question — *what's in my
 fridge right now?* — without you scrolling through history. Because each scan captures
 the whole fridge at one moment, the **most recent scan is treated as the current
 inventory**. The view shows:
@@ -263,20 +305,19 @@ inventory**. The view shows:
   callout when you only want the glance.
 
 If you haven't scanned anything yet, it shows an empty state with a shortcut to the
-Upload tab. It's served by `GET /api/current`, which returns the latest scan (or
-`{"scan": null}` when history is empty) via `storage.get_latest_scan()`.
+Scan section. It's served by `GET /api/current`, which returns the current inventory (or
+`{"scan": null}` when history is empty).
 
-> This is a **snapshot** view — it reflects your last scan, not a running tally
-> reconciled across scans. A smarter rollup (and scan-to-scan diffing) is a planned next
-> step; because callers go through `storage.get_latest_scan()`, that can be swapped in
-> without changing the API.
+> The view starts from your last scan and then **subtracts what you've cooked since**
+> (`storage.get_current_inventory()`), so it shows what's actually left. A new scan
+> resets the baseline.
 
 ---
 
 ## Inventory history
 
 Every successful scan is saved to a local **SQLite** database, so you build up a
-timestamped record of what was in your fridge and **when**. Open the **History** tab in
+timestamped record of what was in your fridge and **when**. Open **Insights → History** in
 the UI to see past scans newest-first — each entry shows the date/time (in your local
 timezone), whether it came from an upload or the webcam, and a quick row of the items
 found with their freshness. Hit **"Show all items"** on any entry to expand a full
@@ -309,7 +350,7 @@ dependency**, so a future agent layer can read and write history directly.
 
 ## Suggestions & the recommender
 
-The **Suggestions** tab answers the next everyday question after *"what's in my
+The **Recipes** section answers the next everyday question after *"what's in my
 fridge?"* — namely *"so what do I cook, and what should I use before it goes off?"* It
 takes your current inventory (the latest scan) plus any **"use by" dates** you've
 entered and produces three things:
@@ -325,7 +366,7 @@ entered and produces three things:
 
 Reliable expiry data can't be read off a fridge photo, so instead of guessing (or doing
 fragile OCR) the app lets you **enter a use-by date** per perishable — paneer, milk,
-etc. — right on the Suggestions tab. Those dates drive the "use soon" list and push
+etc. — right in the app. Those dates drive the "use soon" list and push
 recipes that consume the expiring item to the top. Tracked items are stored in a
 `perishables` table and managed through small endpoints:
 
@@ -342,9 +383,13 @@ This is the component the project builds itself, in [`recommender.py`](recommend
 Matching *"what's in the fridge"* to *"what I can cook"* is more than string equality:
 `curd` and `yogurt` are the same thing, and a fridge of `onion` + `tomato` + `ginger`
 is *semantically* close to a curry even before an exact match. To capture that, each
-ingredient is represented by a learned **embedding** — a dense vector trained with the
-**skip-gram / word2vec** technique over the recipe corpus. A recipe's final rank blends
-three signals:
+ingredient is represented by a learned **embedding** — a dense vector. The shipped model
+is a **3-way ensemble** (word2vec ⊕ FastText ⊕ PPMI-SVD, 900 dimensions, 2,478
+ingredients) trained on ~2.5 million public recipes (RecipeNLG + Food.com + What's
+Cooking). It scores **76.67%** on 20-cuisine classification (5-fold CV), within about one
+point of the ceiling for this kind of model, and an input-cleaning layer means **0%** of
+ingredient names go unrecognised. The full training pipeline and results are in
+[`training/README.md`](training/README.md). A recipe's final rank blends three signals:
 
 - **coverage** (how much of the recipe you already have) — weighted highest,
 - **expiry urgency** (does it use something that's expiring), and
@@ -353,18 +398,14 @@ three signals:
 If the trained vectors are ever missing, the recommender **degrades gracefully** to a
 purely lexical (coverage + urgency) ranking — the app never breaks.
 
-**How the ML stays lightweight.** The embeddings are trained **offline** by
-[`build_embeddings.py`](build_embeddings.py) (the only place `numpy` is used) and saved
-as plain JSON vectors in `data/ingredient_embeddings.json`. At **runtime** the
-recommender reads that JSON and does the cosine math in **pure Python** — no `numpy`, no
-model download — so `requirements.txt` stays tiny and the app runs happily on Vercel.
-`numpy` lives only in the separate **`requirements-ml.txt`**, which you install *only if
-you want to retrain the vectors*:
-
-```powershell
-pip install -r requirements-ml.txt
-python build_embeddings.py          # regenerates data/ingredient_embeddings.json
-```
+**How the ML stays lightweight.** The embeddings are trained **offline** (the
+`training/` pipeline — see [`training/README.md`](training/README.md) for how to
+retrain) and saved as plain JSON vectors in `data/ingredient_embeddings.json`. At
+**runtime** the recommender reads that JSON and does the cosine math in **pure Python** —
+no `numpy`, no model download — so `requirements.txt` stays tiny and the app runs
+happily on Vercel. The training-only libraries live in separate requirements files.
+(`build_embeddings.py` is a small teaching version of the trainer; it is not what
+produced the shipped vectors.)
 
 The bundled data files in `data/` are:
 
@@ -372,7 +413,7 @@ The bundled data files in `data/` are:
 | ---------------------------- | ----------------------------------------------------------- |
 | `recipes.json`               | The recipe corpus (id, title, canonical ingredients, tags). |
 | `ingredient_aliases.json`    | Synonym → canonical map (curd → yogurt, capsicum, dal → lentil…). |
-| `ingredient_embeddings.json` | The trained ingredient vectors (regenerated as above).      |
+| `ingredient_embeddings.json` | The trained ingredient vectors (900-dim ensemble).          |
 
 You can point the recommender at data files elsewhere with the optional `RECIPES_PATH`,
 `INGREDIENT_ALIASES_PATH`, and `INGREDIENT_EMBEDDINGS_PATH` env vars (see
@@ -380,7 +421,7 @@ You can point the recommender at data files elsewhere with the optional `RECIPES
 
 The web layer exposes it at `GET /api/recommendations`, which reads the latest scan and
 your tracked perishables, calls `recommender.recommend(...)`, and returns the use-soon /
-recipes / shopping payload the Suggestions tab renders. Like the other core modules,
+recipes / shopping payload the Recipes section renders. Like the other core modules,
 `recommender.py` has **no Flask dependency**, so an autonomous agent can call
 `recommend()` directly.
 
@@ -413,21 +454,20 @@ SQLite-compatible database that solves exactly that. Config for the deploy lives
 
 ---
 
-## Out of scope / coming next
+## Project status
 
-This project is intentionally narrow and grows one layer at a time. **Not built yet** —
-planned for later phases:
+**Feature-complete for the capstone (v1.0, December 2026).** Built: scanning with
+freshness, live inventory + history, the trained recommender + semantic search, the Chef
+agent (memory, shopping list, confirm-before-change, proactive alerts, offline mode),
+meal planning with a budget, cook mode, receipt scan, restock alerts, nutrition, barcode
+lookup, waste & spend analytics, live updates, the Frost UI, tests + CI, and Docker.
 
-- **Reconciled inventory** — a running tally that carries items across scans and lets you
-  tick things off, instead of the current snapshot ([My Fridge](#whats-in-my-fridge-now)
-  today shows your latest scan).
-- **Scan diffing** — what was added/removed/used up between two scans.
-- **Notifications** — expiry / low-stock alerts (the [use-soon list](#suggestions--the-recommender)
-  is the data behind these; pushing them is the next step).
-- **Agents** — reasoning/automation on top of the inventory.
+**Not built (future scope):**
 
-**Recently added:** the **Suggestions** tab — recipe ideas, a use-soon list, and a shopping
-list from an [ingredient-embedding recommender](#suggestions--the-recommender) the project
-trains itself, plus a **"use by" date** tracker; a persistent **inventory history** database;
-and a **My Fridge** current-inventory view. The code is structured so the rest can be added
-without a rewrite.
+- **User accounts & shared households** — login, and several people sharing one fridge.
+- **Background jobs** (RQ + Redis) — run slow scans/plans in a worker.
+- **Meal-plan calendar** — a week/month view on top of the existing planner.
+- **Indian-first upgrade** — a bigger Indian ingredient vocabulary and recipe set, so the
+  recommender is strongest on Indian home cooking.
+- **Supervised cuisine classifier** — a prototype reached 80.5% top-1 / ~94% top-3; not
+  shipped in the app.
