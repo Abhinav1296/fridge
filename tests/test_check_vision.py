@@ -40,17 +40,43 @@ def test_check_slots_tests_each_slot_on_its_own(monkeypatch):
         vision_service._Attempt("k", "https://a.example/v1", "dead-model"),
     ]
     monkeypatch.setattr(vision_service, "_load_attempts", lambda: list(slots))
+    called = []
 
-    def fake_analyze(_image):
-        (only,) = vision_service._load_attempts()  # exactly one slot per call
-        if only.model == "dead-model":
+    def fake_call(_base_url, _api_key, payload):
+        called.append(payload["model"])  # each slot gets its own request
+        if payload["model"] == "dead-model":
             raise vision_service.VisionAPIError("returned an error (HTTP 404).")
-        return {"items": [], "unidentified": []}
+        return '{"items": [], "unidentified": []}'
 
-    monkeypatch.setattr(vision_service, "analyze_image", fake_analyze)
-    results = check_vision.check_slots(b"img")
+    monkeypatch.setattr(vision_service, "_call_chat_completions", fake_call)
+    results = check_vision.check_slots(check_vision.tiny_png(4))
+    assert sorted(called) == ["dead-model", "good-model"]
     assert [(a.model, err is None) for a, err, _ in results] == [
         ("good-model", True),
         ("dead-model", False),
     ]
     assert results[1][1].startswith("GONE")
+
+
+def test_report_summarises_without_secrets(monkeypatch):
+    import vision_health
+
+    slots = [
+        vision_service._Attempt("sk-secret", "https://a.example/v1", "good-model"),
+        vision_service._Attempt("sk-secret", "https://b.example/v1", "dead-model"),
+    ]
+    monkeypatch.setattr(vision_service, "_load_attempts", lambda: list(slots))
+
+    def fake_call(_base_url, _api_key, payload):
+        if payload["model"] == "dead-model":
+            raise vision_service.VisionAPIError("returned an error (HTTP 404).")
+        return '{"items": [], "unidentified": []}'
+
+    monkeypatch.setattr(vision_service, "_call_chat_completions", fake_call)
+    monkeypatch.setattr(vision_health, "free_openrouter_vision_models", lambda: ["x/y:free"])
+    report = vision_health.report()
+    assert report["total"] == 2 and report["working"] == 1
+    assert report["scanning_works"] and not report["all_ok"]
+    assert report["slots"][1]["host"] == "b.example"
+    assert report["free_models"] == ["x/y:free"]
+    assert "sk-secret" not in repr(report)

@@ -240,6 +240,8 @@ capstone/
 ├── offline_agent.py     # Rule-based Chef used when no AI model is reachable
 ├── kitchen.py           # Carries out confirmed Chef actions on the fridge
 ├── watcher.py           # Proactive briefings (expiry alerts) after scans / on a timer
+├── telegram_bot.py      # Telegram bot: briefings with Do/Skip buttons, chat, photo scans
+├── vision_health.py     # Tests every scan model (used by the script + the weekly check)
 ├── preferences.py       # Diet / allergy / dislike memory → recipe filtering
 ├── optimizer.py         # Zero-waste meal planner (ILP via PuLP, greedy fallback)
 ├── budget.py            # ₹ price table for Autopilot week / cost estimates
@@ -251,12 +253,14 @@ capstone/
 ├── build_embeddings.py  # Small teaching trainer (the shipped model comes from training/)
 ├── training/            # OFFLINE training pipeline for the shipped embeddings (see its README)
 ├── scripts/
-│   └── check_vision.py  # "Is scanning working?" health check for the vision models
+│   ├── check_vision.py  # "Is scanning working?" health check for the vision models
+│   └── telegram_setup.py # One-time Telegram bot setup (chat id, connect, test)
 ├── data/                # recipes, ingredient aliases, trained embeddings (900-dim)
 ├── templates/ static/   # The Frost single-page UI
 ├── tests/               # pytest suite (300+ tests, run in CI)
 ├── docs/ROADMAP.md      # The original plan + what was built
-├── Dockerfile, docker-compose.yml, vercel.json, .github/workflows/ci.yml
+├── Dockerfile, docker-compose.yml, vercel.json
+├── .github/workflows/   # ci.yml (lint + tests), automation.yml (hourly / weekly checks)
 ├── requirements*.txt    # runtime / dev / ML / training deps
 └── .env.example         # Config template (copy to .env)
 ```
@@ -454,6 +458,50 @@ SQLite-compatible database that solves exactly that. Config for the deploy lives
 
 ---
 
+## Automatic checks (it runs by itself)
+
+On a normal server the watcher re-checks the fridge every hour by itself. On Vercel nothing
+runs between visits, so a free **GitHub Actions schedule**
+([`.github/workflows/automation.yml`](.github/workflows/automation.yml)) calls the live site:
+
+| When | Calls | What happens |
+|------|-------|--------------|
+| Every hour, 07:30–21:30 IST | `POST /api/cron/watch` | The watcher looks at the fridge. If something changed (e.g. milk now expires tomorrow) a new briefing is filed — and sent to Telegram. |
+| Mondays 09:00 IST | `POST /api/cron/vision-health` | Every scan model is tested. If one died, the run fails (GitHub emails you) and Telegram gets an alert naming free replacements. |
+
+Both endpoints need `Authorization: Bearer <CRON_SECRET>`. To switch them on:
+
+1. Make up a long random value: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+2. Add it as `CRON_SECRET` in **Vercel** (Settings → Environment Variables) and **Redeploy**.
+3. Add the same value as a **GitHub repository secret** named `CRON_SECRET`
+   (repo → Settings → Secrets and variables → Actions → New repository secret).
+4. Try it: repo → **Actions → Frost automation → Run workflow**.
+
+(Vercel's own Cron also works — it sends the same `Bearer CRON_SECRET` header — but the free
+plan only allows one run a day, hence GitHub.)
+
+## Telegram bot
+
+Frost on your phone, no app install: briefings arrive as messages with **✅ Do / ✖ Skip**
+buttons, you can chat with Chef, and you can **send a fridge photo to scan it**. Commands:
+`/brief`, `/fridge`, `/shopping`, `/help`. Only your own chat (`TELEGRAM_CHAT_ID`) is served;
+anything that changes the fridge still waits for your ✅. The code is in
+[`telegram_bot.py`](telegram_bot.py) (framework-agnostic) and `POST /api/telegram/webhook`.
+
+Setup (once):
+
+1. In Telegram, open **@BotFather** → `/newbot` → pick a name → copy the **token**.
+2. Add `TELEGRAM_BOT_TOKEN=<token>` to your `.env`, then send your new bot "hi".
+3. Run `python scripts/telegram_setup.py` — it prints your `TELEGRAM_CHAT_ID`. Add it to `.env`.
+4. Add **both** `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in Vercel, then **Redeploy**.
+5. Run `python scripts/telegram_setup.py --connect https://<your-site>.vercel.app`, then
+   `python scripts/telegram_setup.py --test`.
+
+If the bot goes quiet, `python scripts/telegram_setup.py --status` shows Telegram's last error.
+`GET /health` also reports `"telegram": "ready"` and `"scheduled_checks": true` once set up.
+
+---
+
 ## Project status
 
 **Feature-complete for the capstone (v1.0, December 2026).** Built: scanning with
@@ -461,6 +509,8 @@ freshness, live inventory + history, the trained recommender + semantic search, 
 agent (memory, shopping list, confirm-before-change, proactive alerts, offline mode),
 meal planning with a budget, cook mode, receipt scan, restock alerts, nutrition, barcode
 lookup, waste & spend analytics, live updates, the Frost UI, tests + CI, and Docker.
+Since v1.0: **automatic hourly fridge checks + weekly scan-model checks** on the live site,
+and the **Telegram bot** (alerts with Do/Skip buttons, chat with Chef, photo scans).
 
 **Not built (future scope):**
 

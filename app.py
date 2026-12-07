@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hmac
 import io
 import logging
 import os
@@ -69,7 +70,9 @@ import receipts
 import recommender
 import restock
 import storage
+import telegram_bot
 import vectorstore
+import vision_health
 import vision_service
 import watcher
 from agent import AgentAPIError, AgentConfigError
@@ -153,14 +156,41 @@ def _refresh_briefing(trigger: str) -> None:
         socketio.start_background_task(_briefing_task, trigger)
 
 
-def _briefing_task(trigger: str) -> None:
+def _briefing_task(trigger: str) -> dict | None:
     try:
-        watcher.generate_briefing(trigger)
+        briefing = watcher.generate_briefing(trigger)
     except Exception:  # noqa: BLE001 — a background check must never crash the server
         logger.exception("Watcher failed (trigger=%s)", trigger)
-        return
+        return None
     # Also covers "nothing new" / "stale briefing dismissed": the client just re-reads.
     _emit_state("briefing", "agent", source=f"watcher-{trigger}")
+    # Timer briefings are the ones nobody is looking at the app for — send them to Telegram.
+    # (Scan/action briefings show up in the app the user is already using.)
+    if briefing and trigger == "timer":
+        _notify_telegram(briefing)
+    return briefing
+
+
+def _notify_telegram(briefing: dict) -> bool:
+    """Send a new briefing to the owner's Telegram (no-op when the bot isn't set up)."""
+    if not telegram_bot.can_notify():
+        return False
+    briefing = _with_live_actions(briefing)
+    try:
+        telegram_bot.send(telegram_bot.briefing_text(briefing), briefing.get("actions"))
+    except telegram_bot.TelegramError as exc:
+        logger.warning("Couldn't send the briefing to Telegram: %s", exc)
+        return False
+    return True
+
+
+def _with_live_actions(briefing: dict) -> dict:
+    """Attach the briefing's still-pending suggestions (full action rows) as ``actions``."""
+    pending = {a["id"]: a for a in storage.list_actions(
+        status=storage.ACTION_PENDING, limit=30) if a.get("source") == watcher.SOURCE}
+    return {**briefing, "actions": [pending[a["id"]] for a in
+                                    (briefing.get("body") or {}).get("actions", [])
+                                    if a.get("id") in pending]}
 
 
 def _ensure_watch_timer() -> None:
@@ -227,6 +257,9 @@ def health():
         "backend": storage.backend(),
         "vision_configured": bool(os.getenv("VISION_API_KEY", "").strip()),
         "agent_configured": agent.configured(),
+        "scheduled_checks": bool(os.getenv("CRON_SECRET", "").strip()),
+        "telegram": "ready" if telegram_bot.can_notify() else (
+            "needs TELEGRAM_CHAT_ID" if telegram_bot.configured() else "off"),
     }
     return jsonify(body), (200 if db_ok else 503)
 
@@ -237,8 +270,7 @@ def analyze():
     source = _request_source()
     try:
         raw_bytes = _extract_image_bytes()
-        prepared = _prepare_image(raw_bytes)
-        result = vision_service.analyze_image(prepared)
+        result = _scan_image(raw_bytes, source)
     except ImageInputError as exc:
         return jsonify({"error": exc.message}), exc.status_code
     except VisionConfigError as exc:
@@ -264,6 +296,16 @@ def analyze():
             jsonify({"error": "Something went wrong while analyzing the image."}),
             500,
         )
+    return jsonify(result)
+
+
+def _scan_image(raw_bytes: bytes, source: str, *, refresh_briefing: bool = True) -> dict:
+    """Validate/downscale an image, scan it, and record it — shared by upload and Telegram.
+
+    Raises the image/vision errors for the caller to turn into a message.
+    """
+    prepared = _prepare_image(raw_bytes)
+    result = vision_service.analyze_image(prepared)
 
     # Record the scan to history. This is additive and must never break the response,
     # so a storage failure is logged and the analysis is still returned to the user.
@@ -275,9 +317,9 @@ def analyze():
         # A new scan replaces the fridge snapshot — nudge open tabs to refresh inventory,
         # and let the watcher look for anything about to go off.
         _emit_state("inventory", source="scan")
-        _refresh_briefing("scan")
-
-    return jsonify(result)
+        if refresh_briefing:
+            _refresh_briefing("scan")
+    return result
 
 
 @app.get("/api/current")
@@ -698,36 +740,37 @@ def api_agent():
             socketio.emit("agent_step", {"run_id": run_id, **dict(event)}, to=sid)
 
     try:
-        tools = _agent_tools()
-        memory = storage.get_memory()
-    except Exception:  # noqa: BLE001
-        logger.exception("Failed to prepare the agent")
-        return jsonify({"error": "Something went wrong while asking the Chef."}), 500
-
-    try:
-        if agent.configured():
-            try:
-                result = agent.run_agent(
-                    message, tools=tools, history=history, memory=memory, on_step=on_step
-                )
-            except (AgentConfigError, AgentAPIError) as exc:
-                logger.warning("Agent LLM unavailable, answering offline: %s", exc)
-                result = offline_agent.run_offline(
-                    message, tools=tools, on_step=on_step,
-                    note="My AI brain is unreachable right now, so this is a simpler answer.",
-                )
-        else:
-            result = offline_agent.run_offline(message, tools=tools, on_step=on_step)
+        result = _ask_chef(message, history=history, on_step=on_step)
     except Exception:  # noqa: BLE001 — never leak a stack trace to the client
         logger.exception("Unexpected error in the agent")
         return jsonify({"error": "Something went wrong while asking the Chef."}), 500
+    return jsonify(result)
+
+
+def _ask_chef(message: str, *, history=None, on_step=None, source: str = "chat") -> dict:
+    """One Chef turn (LLM agent, or the offline fallback) — shared by the web and Telegram."""
+    tools = _agent_tools(source=source)
+    memory = storage.get_memory()
+    if agent.configured():
+        try:
+            result = agent.run_agent(
+                message, tools=tools, history=history, memory=memory, on_step=on_step
+            )
+        except (AgentConfigError, AgentAPIError) as exc:
+            logger.warning("Agent LLM unavailable, answering offline: %s", exc)
+            result = offline_agent.run_offline(
+                message, tools=tools, on_step=on_step,
+                note="My AI brain is unreachable right now, so this is a simpler answer.",
+            )
+    else:
+        result = offline_agent.run_offline(message, tools=tools, on_step=on_step)
 
     scopes = list(result.get("changed") or [])
     if result.get("actions"):
         scopes.append("agent")
     if scopes:
         _emit_state(*scopes, source="agent")
-    return jsonify(result)
+    return result
 
 
 @app.get("/api/agent/actions")
@@ -753,56 +796,69 @@ def api_agent_confirm(action_id: int):
     the same code as the manual buttons). Claiming is atomic, so a double-click or two tabs
     confirming at once run it exactly once (the loser gets 409).
     """
+    body, status = _confirm_action(action_id)
+    return jsonify(body), status
+
+
+def _confirm_action(action_id: int) -> tuple[dict, int]:
+    """Run one pending action; returns (response body, HTTP status). Web + Telegram share it."""
     try:
         action = storage.get_action(action_id)
         if action is None:
-            return jsonify({"error": "That request was not found."}), 404
+            return {"error": "That request was not found."}, 404
         if action.get("status") != storage.ACTION_PENDING:
-            return jsonify({"error": "That request was already handled.", "action": action}), 409
+            return {"error": "That request was already handled.", "action": action}, 409
         if _is_stale(action):
             storage.resolve_action(action_id, storage.ACTION_EXPIRED)
             _emit_state("agent", source="agent-action")
-            return jsonify({"error": "That request is out of date — ask Chef again."}), 409
+            return {"error": "That request is out of date — ask Chef again."}, 409
         claimed = storage.claim_action(action_id)
     except Exception:  # noqa: BLE001
         logger.exception("Failed to load agent action %s", action_id)
-        return jsonify({"error": "Couldn't carry that out right now."}), 500
+        return {"error": "Couldn't carry that out right now."}, 500
     if claimed is None:
-        return jsonify({"error": "That request was already handled."}), 409
+        return {"error": "That request was already handled."}, 409
 
     try:
         result = kitchen.execute(claimed["tool"], claimed.get("arguments") or {})
     except kitchen.KitchenError as exc:
         storage.finish_action(action_id, storage.ACTION_FAILED, {"error": exc.message})
         _emit_state("agent", source="agent-action")
-        return jsonify({"error": exc.message}), exc.status_code
+        return {"error": exc.message}, exc.status_code
     except Exception:  # noqa: BLE001
         logger.exception("Agent action %s failed", action_id)
         storage.finish_action(action_id, storage.ACTION_FAILED, {"error": "internal error"})
         _emit_state("agent", source="agent-action")
-        return jsonify({"error": "Couldn't carry that out right now."}), 500
+        return {"error": "Couldn't carry that out right now."}, 500
 
     scopes = list(result.pop("scopes", []))
     storage.finish_action(action_id, storage.ACTION_DONE, result)
     _emit_state(*scopes, "agent", source="agent-action")
     if {"inventory", "perishables"} & set(scopes):
         _refresh_briefing("action")
-    return jsonify({"action": storage.get_action(action_id), "result": result})
+    return {"action": storage.get_action(action_id), "result": result}, 200
 
 
 @app.post("/api/agent/actions/<int:action_id>/cancel")
 def api_agent_cancel(action_id: int):
     """Drop a proposed change without doing it."""
+    body, status = _cancel_action(action_id)
+    return jsonify(body), status
+
+
+def _cancel_action(action_id: int) -> tuple[dict, int]:
+    """Drop one pending action; returns (response body, HTTP status)."""
     try:
-        if storage.get_action(action_id) is None:
-            return jsonify({"error": "That request was not found."}), 404
+        action = storage.get_action(action_id)
+        if action is None:
+            return {"error": "That request was not found."}, 404
         if not storage.resolve_action(action_id, storage.ACTION_CANCELLED):
-            return jsonify({"error": "That request was already handled."}), 409
+            return {"error": "That request was already handled."}, 409
     except Exception:  # noqa: BLE001
         logger.exception("Failed to cancel agent action %s", action_id)
-        return jsonify({"error": "Couldn't cancel that right now."}), 500
+        return {"error": "Couldn't cancel that right now."}, 500
     _emit_state("agent", source="agent-action")
-    return jsonify({"cancelled": True, "id": action_id})
+    return {"cancelled": True, "id": action_id, "action": action}, 200
 
 
 def _is_stale(action) -> bool:
@@ -945,11 +1001,7 @@ def api_agent_briefing():
     try:
         briefing = storage.latest_briefing()
         if briefing:
-            pending = {a["id"]: a for a in storage.list_actions(
-                status=storage.ACTION_PENDING, limit=30) if a.get("source") == watcher.SOURCE}
-            briefing["actions"] = [pending[a["id"]] for a in
-                                   (briefing.get("body") or {}).get("actions", [])
-                                   if a.get("id") in pending]
+            briefing = _with_live_actions(briefing)
     except Exception:  # noqa: BLE001
         logger.exception("Failed to read the briefing")
         return jsonify({"error": "Couldn't load Chef's briefing right now."}), 500
@@ -980,6 +1032,139 @@ def api_agent_briefing_dismiss(briefing_id: int):
         return jsonify({"error": "Couldn't dismiss that right now."}), 500
     _emit_state("briefing", "agent", source="briefing-dismiss")
     return jsonify({"dismissed": True})
+
+
+# --- Automation: scheduled checks (Phase A) ----------------------------------------
+#
+# On a serverless host (Vercel) nothing runs between requests, so the in-process watcher
+# timer never fires. A scheduler outside the app — the GitHub Actions workflow in
+# ``.github/workflows/automation.yml`` (or Vercel Cron) — calls these endpoints instead.
+# Both need ``Authorization: Bearer <CRON_SECRET>``; with no CRON_SECRET set they're off.
+
+
+def _cron_denied():
+    """``None`` if the request carries the right CRON_SECRET, else an error response."""
+    secret = os.getenv("CRON_SECRET", "").strip()
+    if not secret:
+        return jsonify({"error": "Scheduled checks are off (CRON_SECRET is not set)."}), 503
+    header = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(header.encode(), f"Bearer {secret}".encode()):
+        return jsonify({"error": "Not authorized."}), 401
+    return None
+
+
+@app.route("/api/cron/watch", methods=["GET", "POST"])
+def api_cron_watch():
+    """Hourly: let the watcher look at the fridge; a new briefing goes to Telegram."""
+    denied = _cron_denied()
+    if denied:
+        return denied
+    try:
+        briefing = watcher.generate_briefing("timer")
+    except Exception:  # noqa: BLE001
+        logger.exception("Scheduled watcher run failed")
+        return jsonify({"error": "The fridge check failed."}), 500
+    _emit_state("briefing", "agent", source="watcher-timer")
+    sent = _notify_telegram(briefing) if briefing else False
+    return jsonify({
+        "briefing": "new" if briefing else "unchanged",
+        "headline": (briefing or {}).get("headline"),
+        "telegram": "sent" if sent else ("off" if not telegram_bot.can_notify() else "skipped"),
+    })
+
+
+@app.route("/api/cron/vision-health", methods=["GET", "POST"])
+def api_cron_vision_health():
+    """Weekly: test every scan model; warn on Telegram if one has died."""
+    denied = _cron_denied()
+    if denied:
+        return denied
+    try:
+        report = vision_health.report()
+    except Exception:  # noqa: BLE001
+        logger.exception("Vision health check failed")
+        return jsonify({"error": "The model check itself failed."}), 500
+    if not report["all_ok"] and telegram_bot.can_notify():
+        try:
+            telegram_bot.send(_vision_alert_text(report))
+        except telegram_bot.TelegramError as exc:
+            logger.warning("Couldn't send the model alert to Telegram: %s", exc)
+    return jsonify(report)
+
+
+def _vision_alert_text(report: dict) -> str:
+    lines = [f"{s['slot']}. {s['model']} — {s['verdict']}" for s in report["slots"]]
+    head = ("⚠️ **Scanning is DOWN** — no scan model works."
+            if not report["scanning_works"] else
+            f"⚠️ **{report['total'] - report['working']} of {report['total']} scan models failed** "
+            "(scanning still works on the others).")
+    free = report.get("free_models") or []
+    tip = ("\n\nFree vision models available today:\n" + "\n".join(f"• {m}" for m in free[:8])
+           if free else "")
+    return (f"{head}\n\n" + "\n".join(lines) + tip +
+            "\n\nFix: put a working model name in Vercel → Settings → Environment Variables, "
+            "then Redeploy.")
+
+
+# --- Telegram bot (Phase B) ---------------------------------------------------------
+
+
+@app.post("/api/telegram/webhook")
+def api_telegram_webhook():
+    """Telegram calls this for every message / button press sent to the bot."""
+    if not telegram_bot.configured():
+        return jsonify({"error": "Not found."}), 404
+    if not telegram_bot.secret_matches(request.headers.get("X-Telegram-Bot-Api-Secret-Token")):
+        return jsonify({"error": "Not authorized."}), 403
+    update = request.get_json(silent=True) or {}
+    update_id = update.get("update_id")
+    try:
+        if isinstance(update_id, int) and not storage.advance_state("telegram_update_id", update_id):
+            return jsonify({"ok": True, "duplicate": True})  # a retry of one already handled
+    except Exception:  # noqa: BLE001 — dedupe is best-effort; still handle the message
+        logger.exception("Couldn't record the Telegram update id")
+    outcome = telegram_bot.handle_update(update, _telegram_hooks())
+    return jsonify({"ok": True, "handled": outcome})
+
+
+TELEGRAM_HISTORY_TURNS = 6   # recent messages Chef remembers in the Telegram chat
+
+
+def _telegram_hooks() -> telegram_bot.Hooks:
+    """Wire the bot to the same code paths the web app uses."""
+
+    def ask_chef(text: str) -> dict:
+        history = storage.get_state("telegram_history", []) or []
+        result = _ask_chef(text, history=history[-TELEGRAM_HISTORY_TURNS:], source="telegram")
+        history = (history + [{"role": "user", "content": text},
+                              {"role": "assistant", "content": str(result.get("answer") or "")}])
+        storage.set_state("telegram_history", history[-TELEGRAM_HISTORY_TURNS:])
+        return result
+
+    def scan(image: bytes) -> dict:
+        try:
+            return _scan_image(image, storage.SOURCE_TELEGRAM, refresh_briefing=False)
+        except ImageInputError as exc:
+            raise telegram_bot.UserFacingError(exc.message) from None
+        except VisionConfigError:
+            raise telegram_bot.UserFacingError("Scanning isn't set up on the server.") from None
+        except (RateLimitError, VisionParseError, VisionAPIError) as exc:
+            raise telegram_bot.UserFacingError(f"Couldn't scan that: {exc}") from None
+
+    def check_fridge(force: bool) -> dict | None:
+        briefing = watcher.generate_briefing("manual" if force else "scan", force=force)
+        _emit_state("briefing", "agent", source="watcher-telegram")
+        return _with_live_actions(briefing) if briefing else None
+
+    return telegram_bot.Hooks(
+        ask_chef=ask_chef,
+        confirm=_confirm_action,
+        cancel=_cancel_action,
+        scan=scan,
+        check_fridge=check_fridge,
+        inventory=_current_inventory,
+        shopping=storage.list_shopping,
+    )
 
 
 @app.get("/api/perishables")

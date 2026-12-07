@@ -1285,6 +1285,8 @@ function formatTimestamp(iso) {
 // A short label for how a scan's image arrived: upload or webcam.
 function sourceLabel(source) {
   if (source === "webcam") return "📷 Webcam";
+  if (source === "telegram") return "💬 Telegram";
+  if (source === "receipt") return "🧾 Receipt";
   return "⬆️ Upload";
 }
 

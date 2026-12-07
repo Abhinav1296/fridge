@@ -45,6 +45,7 @@ DEFAULT_DB_PATH = "smartfridge.db"
 SOURCE_UPLOAD = "upload"
 SOURCE_WEBCAM = "webcam"
 SOURCE_RECEIPT = "receipt"
+SOURCE_TELEGRAM = "telegram"   # a fridge photo sent to the Telegram bot
 
 # Schema as discrete statements — libsql-client executes one statement per call (there is
 # no ``executescript``), so the DDL is kept as a list rather than one semicolon-joined blob.
@@ -188,6 +189,16 @@ _SCHEMA_STATEMENTS = [
         facts_hash  TEXT    NOT NULL,
         dismissed   INTEGER NOT NULL DEFAULT 0,
         created_at  TEXT    NOT NULL
+    )
+    """,
+    # Small key/value store for app bookkeeping that isn't a household preference: e.g. the
+    # last Telegram update handled (so a webhook retry never runs twice) and the bot's short
+    # chat history. Kept apart from ``agent_memory``, which the user sees and edits.
+    """
+    CREATE TABLE IF NOT EXISTS app_state (
+        key         TEXT    PRIMARY KEY,
+        value       TEXT    NOT NULL,               -- JSON-encoded value
+        updated_at  TEXT    NOT NULL
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_items_scan        ON items(scan_id)",
@@ -1175,6 +1186,59 @@ def clear_briefings() -> int:
     """Delete every briefing (tests / reset); return how many rows were removed."""
     with _connect() as client:
         result = client.execute("DELETE FROM agent_briefings")
+        return int(result.rows_affected or 0)
+
+
+# --- App state (bookkeeping key/value) --------------------------------------------
+
+
+def get_state(key: str, default: Any = None) -> Any:
+    """Return one bookkeeping value (JSON-decoded), or ``default`` if it isn't set."""
+    with _connect() as client:
+        rows = _rows_to_dicts(
+            client.execute("SELECT value FROM app_state WHERE key = ?", [str(key)])
+        )
+    if not rows:
+        return default
+    return _json_or_raw(rows[0].get("value"))
+
+
+def set_state(key: str, value: Any) -> None:
+    """Store one bookkeeping value (JSON-encoded), replacing any previous one."""
+    when = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _connect() as client:
+        client.execute(
+            "INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+            "updated_at = excluded.updated_at",
+            [str(key), json.dumps(value, default=str), when],
+        )
+
+
+def advance_state(key: str, value: int) -> bool:
+    """Move an integer counter forward to ``value``; ``True`` only if it really moved.
+
+    Atomic (one conditional UPDATE), so when the same Telegram update arrives twice — a
+    webhook retry — exactly one caller gets ``True`` and handles it.
+    """
+    when = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _connect() as client:
+        client.execute(
+            "INSERT OR IGNORE INTO app_state (key, value, updated_at) VALUES (?, '-1', ?)",
+            [str(key), when],
+        )
+        outcome = client.execute(
+            "UPDATE app_state SET value = ?, updated_at = ? "
+            "WHERE key = ? AND CAST(value AS INTEGER) < ?",
+            [json.dumps(int(value)), when, str(key), int(value)],
+        )
+        return int(outcome.rows_affected or 0) > 0
+
+
+def clear_state() -> int:
+    """Delete all bookkeeping values (tests / reset); return how many were removed."""
+    with _connect() as client:
+        result = client.execute("DELETE FROM app_state")
         return int(result.rows_affected or 0)
 
 

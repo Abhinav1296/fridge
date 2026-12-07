@@ -1,0 +1,78 @@
+name: Frost automation
+
+# Makes the live site "automatic". Serverless hosts (Vercel) run nothing between requests,
+# so this schedule pokes the app:
+#   * every hour from 07:30 to 21:30 IST, the watcher checks the fridge — a new briefing
+#     ("milk goes off tomorrow…") is sent to Telegram with ✅/✖ buttons;
+#   * every Monday 09:00 IST, every scan model is tested — if one has died, the run fails
+#     (GitHub emails you) and the app sends a Telegram alert naming a replacement.
+#
+# Setup: add a repository secret CRON_SECRET (Settings → Secrets and variables → Actions)
+# with the SAME value as the CRON_SECRET env var in Vercel. Optional repository variable
+# FROST_URL if the site moves. Without CRON_SECRET the jobs just skip.
+# Note: GitHub pauses schedules in a repo with no commits for 60 days — re-enable from the
+# Actions tab if that happens.
+
+on:
+  schedule:
+    - cron: "0 2-16 * * *"    # hourly, 02:00–16:00 UTC = 07:30–21:30 IST
+    - cron: "30 3 * * 1"      # Mondays 03:30 UTC = 09:00 IST
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Which check to run now
+        type: choice
+        options: [watch, vision-health]
+        default: watch
+
+permissions: {}
+
+concurrency:
+  group: automation-${{ github.event.schedule || inputs.check }}
+  cancel-in-progress: false
+
+env:
+  FROST_URL: ${{ vars.FROST_URL || 'https://fridge-mu-fawn.vercel.app' }}
+
+jobs:
+  watch:
+    name: Check the fridge
+    if: github.event.schedule == '0 2-16 * * *' || inputs.check == 'watch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask Frost to look at the fridge
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::CRON_SECRET repository secret is not set - skipping."
+            exit 0
+          fi
+          curl --fail-with-body -sS --max-time 180 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$FROST_URL/api/cron/watch"
+
+  vision-health:
+    name: Test the scan models
+    if: github.event.schedule == '30 3 * * 1' || inputs.check == 'vision-health'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Test every scan model on the live site
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::CRON_SECRET repository secret is not set - skipping."
+            exit 0
+          fi
+          curl --fail-with-body -sS --max-time 280 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$FROST_URL/api/cron/vision-health" > report.json
+          jq -r '.slots[] | "\(.slot). \(.model) - \(.verdict)"' report.json
+          if ! jq -e '.all_ok' report.json > /dev/null; then
+            echo "::error::A scan model has stopped working. Free models available today:"
+            jq -r '.free_models[]?' report.json
+            exit 1
+          fi
