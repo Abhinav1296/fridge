@@ -283,7 +283,29 @@ def normalize_ingredient(name: str) -> str:
     if snapped is not None:
         return snapped
 
+    branded = _strip_brand_prefix(core or cleaned)
+    if branded is not None:
+        return branded
+
     return (core or cleaned).replace(" ", "_")
+
+
+def _strip_brand_prefix(text: str) -> str | None:
+    """Last resort for packaged goods: "milky mist paneer" → paneer, "mother dairy milk" → milk.
+
+    Drops leading words (brand / marketing names) one at a time until the rest resolves —
+    but never drops a word that is itself a recipe ingredient ("chicken drumstick" keeps
+    "chicken"). Only reached for names nothing else recognised, so every name that
+    resolved before resolves exactly as before.
+    """
+    words = text.split()
+    recipe_tokens = _known_tokens()
+    while len(words) > 1 and words[0].replace(" ", "_") not in recipe_tokens:
+        words = words[1:]
+        resolved = _resolve(" ".join(words))
+        if resolved is not None:
+            return resolved
+    return None
 
 
 def _prettify(token: str) -> str:

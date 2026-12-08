@@ -111,6 +111,12 @@
     "peanuts": "peanut",
     "groundnut": "peanut",
     "mozzarella": "cheese",
-    "cheddar": "cheese"
+    "cheddar": "cheese",
+    "chicken drumstick": "chicken",
+    "chicken breast": "chicken",
+    "chicken thigh": "chicken",
+    "chicken leg": "chicken",
+    "chicken wing": "chicken",
+    "chicken curry cut": "chicken"
   }
 }

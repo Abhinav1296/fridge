@@ -130,3 +130,14 @@ def test_days_left_counts_from_the_local_date(monkeypatch):
     yogurt = next(r for r in result["use_soon"] if r["token"] == "yogurt")
     assert yogurt["days_left"] == 1
     assert yogurt["reason"] == "1 day left"
+
+
+def test_brand_names_resolve_to_the_food():
+    """Packaged-goods names from scans/receipts ("Milky Mist Paneer") count as the food."""
+    norm = recommender.normalize_ingredient
+    assert norm("Milky Mist Paneer") == "paneer"
+    assert norm("Mother Dairy Milk") == "milk"
+    assert norm("TWM Premium Chicken Drumstick") == "chicken"
+    # Typos still snap the old way, and non-food receipt lines stay unknown.
+    assert norm("grean chilli") == "green_chili"
+    assert not recommender.is_known_ingredient("Carry Bag")
