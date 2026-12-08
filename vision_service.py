@@ -12,13 +12,14 @@ Configuration is read from the environment at call time (never hardcoded):
 * ``VISION_MODEL``     — model id, e.g. ``meta-llama/llama-4-scout-17b-16e-instruct``.
 
 **Fallbacks.** Free vision tiers rotate model ids and rate-limit aggressively, so the
-service supports a *primary* plus up to three *fallback* profiles, tried in order until
-one succeeds. Each fallback is configured with a numeric suffix (``_2``, ``_3``, ``_4``)
-on any of the three variables above::
+service supports a *primary* plus up to seven *fallback* profiles, tried in order until
+one succeeds. Each fallback is configured with a numeric suffix (``_2`` … ``_8``) on any
+of the three variables above::
 
     VISION_API_KEY_2 / VISION_BASE_URL_2 / VISION_MODEL_2   # fallback 1
     VISION_API_KEY_3 / VISION_BASE_URL_3 / VISION_MODEL_3   # fallback 2
-    VISION_API_KEY_4 / VISION_BASE_URL_4 / VISION_MODEL_4   # fallback 3
+    ...
+    VISION_API_KEY_8 / VISION_BASE_URL_8 / VISION_MODEL_8   # fallback 7
 
 Any field left blank in a fallback inherits the value from the previous slot, so the
 common case — one key/provider, several models — needs only the ``VISION_MODEL_*`` vars.
@@ -46,9 +47,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 
-# How many configuration slots to read: the primary (index 1, no suffix) plus three
-# fallbacks (indices 2-4, suffixed ``_2`` / ``_3`` / ``_4``). Raise this to allow more.
-_MAX_ATTEMPTS = 4
+# How many configuration slots to read: the primary (index 1, no suffix) plus seven
+# fallbacks (indices 2-8, suffixed ``_2`` … ``_8``). Raise this to allow more.
+_MAX_ATTEMPTS = 8
 
 # Network timeouts as (connect, read) seconds. Vision calls can be slow, so the
 # read timeout is generous while the connect timeout stays short.

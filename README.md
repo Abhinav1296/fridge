@@ -179,13 +179,13 @@ compatible **vision** provider:
 ## Fallbacks
 
 Free vision tiers rate-limit aggressively and rotate model ids, so a single hard-coded
-model is fragile. The app supports a **primary plus up to three fallbacks**, tried in
+model is fragile. The app supports a **primary plus up to seven fallbacks**, tried in
 order until one succeeds. If an attempt fails — rate limited (429), rejected key
 (401/403), unreachable endpoint, or an unreadable/garbled response — the app quietly
 moves on to the next fallback, and only surfaces an error if **every** attempt fails.
 Each attempt (and which one finally succeeded) is logged **server-side only**.
 
-Configure fallbacks with the `_2`, `_3`, `_4` suffixes on any of the three variables:
+Configure fallbacks with the `_2` … `_8` suffixes on any of the three variables:
 
 | Slot        | Variables                                              |
 | ----------- | ------------------------------------------------------ |
@@ -193,6 +193,8 @@ Configure fallbacks with the `_2`, `_3`, `_4` suffixes on any of the three varia
 | Fallback 1  | `VISION_API_KEY_2` / `VISION_BASE_URL_2` / `VISION_MODEL_2` |
 | Fallback 2  | `VISION_API_KEY_3` / `VISION_BASE_URL_3` / `VISION_MODEL_3` |
 | Fallback 3  | `VISION_API_KEY_4` / `VISION_BASE_URL_4` / `VISION_MODEL_4` |
+| …           | …                                                      |
+| Fallback 7  | `VISION_API_KEY_8` / `VISION_BASE_URL_8` / `VISION_MODEL_8` |
 
 **Anything you leave blank in a fallback is inherited from the slot before it.** A
 fallback is ignored entirely unless you fill in at least one of its variables, and exact
@@ -222,8 +224,19 @@ duplicate attempts are skipped so no call is wasted.
   VISION_MODEL_4=qwen/qwen3.8-27b
   ```
 
-> Want more than three fallbacks? Bump `_MAX_ATTEMPTS` in `vision_service.py` and add the
-> matching `_5`, `_6`, … variables.
+- **Recommended spread** — different companies, so one outage or used-up quota can't stop
+  scanning (all have free keys; Chef uses the same list):
+
+  | Slot | Provider | `VISION_BASE_URL_N` | Example `VISION_MODEL_N` |
+  |------|----------|---------------------|--------------------------|
+  | 1–3 | OpenRouter | `https://openrouter.ai/api/v1` | `nvidia/nemotron-3.5-super-vl:free`, `openrouter/free` |
+  | 4 | Groq | `https://api.groq.com/openai/v1` | `qwen/qwen3.8-27b` |
+  | 5 | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | a current `gemini-…-flash` |
+  | 6 | Mistral | `https://api.mistral.ai/v1` | `mistral-small-latest` |
+  | 7 | GitHub Models | `https://models.github.ai/inference` | `openai/gpt-4.1-mini` |
+
+> Want more than seven fallbacks? Bump `_MAX_ATTEMPTS` in `vision_service.py` and add the
+> matching `_9`, `_10`, … variables.
 
 ---
 

@@ -80,3 +80,22 @@ def test_report_summarises_without_secrets(monkeypatch):
     assert report["slots"][1]["host"] == "b.example"
     assert report["free_models"] == ["x/y:free"]
     assert "sk-secret" not in repr(report)
+
+
+def test_up_to_eight_model_slots_are_read(monkeypatch):
+    """Primary + 7 fallbacks; blank fields inherit from the slot before; slot 9 is ignored."""
+    for i in range(1, 10):
+        suffix = "" if i == 1 else f"_{i}"
+        for var in ("VISION_API_KEY", "VISION_BASE_URL", "VISION_MODEL"):
+            monkeypatch.delenv(var + suffix, raising=False)
+    monkeypatch.setenv("VISION_API_KEY", "k1")
+    monkeypatch.setenv("VISION_BASE_URL", "https://openrouter.example/v1")
+    monkeypatch.setenv("VISION_MODEL", "m1")
+    for i in range(2, 10):
+        monkeypatch.setenv(f"VISION_MODEL_{i}", f"m{i}")
+    monkeypatch.setenv("VISION_API_KEY_5", "k5")
+    monkeypatch.setenv("VISION_BASE_URL_5", "https://gemini.example/v1")
+    slots = vision_service._load_attempts()
+    assert [s.model for s in slots] == [f"m{i}" for i in range(1, 9)]
+    assert slots[3].api_key == "k1" and slots[4].api_key == "k5"
+    assert slots[7].base_url == "https://gemini.example/v1"  # inherited from slot 5
