@@ -141,3 +141,21 @@ def test_brand_names_resolve_to_the_food():
     # Typos still snap the old way, and non-food receipt lines stay unknown.
     assert norm("grean chilli") == "green_chili"
     assert not recommender.is_known_ingredient("Carry Bag")
+
+
+def test_vision_variety_names_resolve_to_recipe_tokens():
+    """Colour/variety names a vision model returns ("red onion") count as the recipe food."""
+    norm = recommender.normalize_ingredient
+    for name, token in [
+        ("red onion", "onion"),
+        ("Red Onions", "onion"),
+        ("green bell pepper", "capsicum"),
+        ("green capsicum", "capsicum"),
+        ("chicken drumsticks", "chicken"),
+        ("green chilies", "green_chili"),
+        ("cilantro", "coriander"),
+        ("tomatoes", "tomato"),
+        ("potatoes", "potato"),
+        ("onions", "onion"),
+    ]:
+        assert norm(name) == token, name

@@ -220,13 +220,20 @@ def _resolve(text: str) -> str | None:
         return aliases[text]
     resolvable = _resolvable_tokens()
     token = text.replace(" ", "_")
-    if token in resolvable:
-        return token
-    if text.endswith("es") and text[:-2] in aliases:
-        return aliases[text[:-2]]
     singulars = [text[:-1], text[:-2]]
     if text.endswith("ies"):
         singulars.append(text[:-3] + "y")
+    if token in resolvable:
+        # The embedding vocab also knows plurals ("tomatoes"); prefer the singular when
+        # only that one is a recipe ingredient, so a scan of "tomatoes" still matches.
+        recipe_tokens = _known_tokens()
+        if token not in recipe_tokens and text.endswith("s"):
+            for singular in singulars:
+                if singular and singular.replace(" ", "_") in recipe_tokens:
+                    return singular.replace(" ", "_")
+        return token
+    if text.endswith("es") and text[:-2] in aliases:
+        return aliases[text[:-2]]
     for singular in singulars:
         if not singular:
             continue
