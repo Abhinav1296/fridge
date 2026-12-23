@@ -214,6 +214,51 @@ def excluded_tokens(memory: Mapping[str, Any] | None) -> dict[str, str]:
     return blocked
 
 
+# Allergy words → the ``contains`` groups imported recipes carry (worked out from their
+# full raw ingredient text, so "almond flour" is still a nut and "ghee" still dairy).
+_ALLERGY_TO_GROUPS: dict[str, tuple[str, ...]] = {
+    "dairy": ("dairy",), "lactose": ("dairy",), "milk": ("dairy",),
+    "nuts": ("nuts", "peanut"), "nut": ("nuts", "peanut"), "tree nuts": ("nuts",),
+    "peanuts": ("peanut",), "peanut": ("peanut",),
+    "gluten": ("gluten",), "wheat": ("gluten",), "egg": ("egg",), "eggs": ("egg",),
+    "soy": ("soy",), "shellfish": ("shellfish",), "fish": ("fish",), "seafood": ("fish", "shellfish"),
+    "sesame": ("sesame",),
+}
+_DIET_BLOCKED_GROUPS: dict[str, tuple[str, ...]] = {
+    "vegetarian": ("meat", "fish", "shellfish", "egg"),
+    "eggetarian": ("meat", "fish", "shellfish"),
+    "vegan": ("meat", "fish", "shellfish", "egg", "dairy", "honey"),
+    "jain": ("meat", "fish", "shellfish", "egg"),
+}
+
+
+def _recipe_tokens(recipe: Mapping[str, Any]) -> list[str]:
+    """Every token a recipe uses: matched ingredients plus pantry staples (ghee, honey…)."""
+    tokens = [str(t).lower() for t in recipe.get("ingredients", [])]
+    tokens += [str(t).lower() for t in recipe.get("pantry", [])]
+    return tokens
+
+
+def _group_violations(recipe: Mapping[str, Any], memory: Mapping[str, Any] | None) -> list[str]:
+    """Reasons from the recipe's ``contains`` groups and ``diet`` field (imported recipes)."""
+    memory = memory or {}
+    contains = {str(g).lower() for g in recipe.get("contains", [])}
+    reasons: list[str] = []
+    diet = memory.get("diet")
+    if diet in _DIET_BLOCKED_GROUPS:
+        hit = [g for g in _DIET_BLOCKED_GROUPS[diet] if g in contains]
+        if recipe.get("diet") == "non-veg" and "meat" not in hit and diet != "any":
+            hit.append("meat")
+        if hit:
+            reasons.append(f"contains {', '.join(sorted(set(hit)))} (household is {diet})")
+    for entry in _as_list(memory.get("allergies")):
+        groups = _ALLERGY_TO_GROUPS.get(str(entry).strip().lower(), ())
+        hit = [g for g in groups if g in contains]
+        if hit:
+            reasons.append(f"contains {', '.join(hit)} (allergy: {entry})")
+    return reasons
+
+
 def violations(recipe: Mapping[str, Any], memory: Mapping[str, Any] | None) -> list[str]:
     """Explain why ``recipe`` breaks the household rules (empty list = it's fine)."""
     blocked = excluded_tokens(memory)
@@ -222,10 +267,11 @@ def violations(recipe: Mapping[str, Any], memory: Mapping[str, Any] | None) -> l
     tags = {str(t).lower() for t in recipe.get("tags", [])}
     if diet in ("vegetarian", "eggetarian", "vegan", "jain") and "non-veg" in tags:
         reasons.append(f"non-veg dish (household is {diet})")
-    for token in recipe.get("ingredients", []):
-        reason = blocked.get(str(token).lower())
+    for token in _recipe_tokens(recipe):
+        reason = blocked.get(token)
         if reason:
-            reasons.append(f"{recommender._prettify(str(token).lower())} ({reason})")
+            reasons.append(f"{recommender._prettify(token)} ({reason})")
+    reasons.extend(_group_violations(recipe, memory))
     return reasons
 
 
@@ -251,7 +297,9 @@ def build_filter(
     def _allowed(recipe: Mapping[str, Any]) -> bool:
         if strict_veg and "non-veg" in {str(t).lower() for t in recipe.get("tags", [])}:
             return False
-        return not any(str(t).lower() in blocked for t in recipe.get("ingredients", []))
+        if any(t in blocked for t in _recipe_tokens(recipe)):
+            return False
+        return not _group_violations(recipe, memory)
 
     return _allowed
 
