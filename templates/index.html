@@ -780,6 +780,23 @@
   <!-- Socket.IO client for real-time updates. Loaded from CDN; the app degrades to
        manual refresh (its previous behaviour) if this can't load — see initRealtime(). -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <!-- Frontend, split by feature. Classic scripts sharing globals: order matters
+       (core first, wiring + startup last). -->
+  <script src="{{ url_for('static', filename='js/core.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/nav.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/scan.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/fridge.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/recipes.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/plan.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/nutrition.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/chef.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cart.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/receipt.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/briefing.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cookmode.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/wiring.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/startup.js') }}"></script>
 </body>
 </html>
