@@ -61,7 +61,36 @@ function renderShopping(items) {
   els.shopCount.textContent = String(open);
   els.shopClear.hidden = !items.some((i) => i.done);
   updateCartBadges(open); // keep the sidebar + bottom-bar Cart badges in sync
+  els.shopShare.hidden = open === 0;
+  if (open) refreshShareText();
 }
+
+// --- Share: grouped by aisle, sent via WhatsApp or copied -----------------------
+let shareText = "";
+
+async function refreshShareText() {
+  try {
+    const response = await fetch("/api/shopping/share");
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload) return;
+    shareText = payload.text || "";
+    // wa.me opens WhatsApp with the text filled in; the user picks who to send it to.
+    els.shopWhatsapp.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  } catch (_err) {
+    // sharing is optional — leave the old text
+  }
+}
+
+els.shopCopy.addEventListener("click", async () => {
+  if (!shareText) await refreshShareText();
+  try {
+    await navigator.clipboard.writeText(shareText);
+    els.shopShareMsg.textContent = "Copied, grouped by aisle.";
+  } catch (_err) {
+    els.shopShareMsg.textContent = "Couldn't copy. Your browser blocked it.";
+  }
+  setTimeout(() => { els.shopShareMsg.textContent = ""; }, 2500);
+});
 
 async function addShoppingItem(event) {
   event.preventDefault();

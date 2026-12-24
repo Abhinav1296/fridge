@@ -62,6 +62,7 @@ import analytics
 import budget
 import cookmode
 import cuisine
+import expiry
 import kitchen
 import nutrition
 import offline_agent
@@ -71,6 +72,7 @@ import receipts
 import recommender
 import restock
 import scanmerge
+import shoplist
 import storage
 import telegram_bot
 import vectorstore
@@ -504,11 +506,57 @@ def api_recommendations():
 
     items = (scan or {}).get("items", [])
     try:
-        result = recommender.recommend(items, perishables, recipe_filter=rules)
+        result = recommender.recommend(items, perishables, recipe_filter=rules, max_recipes=10)
     except Exception:  # noqa: BLE001 — recommender must never take the page down
         logger.exception("Recommender failed")
         return jsonify({"error": "Couldn't build suggestions right now."}), 500
-    return jsonify(result)
+    return jsonify(_smarter(result, perishables))
+
+
+def _smarter(result: dict, perishables: list[dict]) -> dict:
+    """Chef's extra judgement on top of the ranked list.
+
+    * Dishes cooked in the last few days sink to the bottom (variety), marked as such.
+    * Leftovers waiting in the fridge are surfaced first ("eat these before cooking").
+    """
+    recent = kitchen.recently_cooked()
+    fresh, repeats = [], []
+    for row in result.get("recipes", []):
+        if str(row.get("title", "")).lower() in recent or str(row.get("id", "")).lower() in recent:
+            row["cooked_recently"] = True
+            row["why"] = (row.get("why") or "").rstrip(".") + " (you cooked this recently)."
+            repeats.append(row)
+        else:
+            fresh.append(row)
+    result["recipes"] = (fresh + repeats)[:6]
+    today = recommender.local_today()
+    leftovers = []
+    for p in perishables:
+        name = str(p.get("name", ""))
+        if not name.lower().startswith("leftover"):
+            continue
+        try:
+            days_left = (datetime.fromisoformat(str(p.get("use_by"))[:10]).date() - today).days
+        except ValueError:
+            days_left = None
+        leftovers.append({"id": p.get("id"), "name": name, "days_left": days_left})
+    leftovers.sort(key=lambda x: (x["days_left"] is None, x["days_left"] or 0))
+    result["leftovers"] = leftovers
+    return result
+
+
+@app.get("/api/meals")
+def api_meals():
+    """The meal log (newest first) with a 7-day summary: meals, calories where known."""
+    log = kitchen.meal_log()
+    cutoff = (datetime.now(UTC) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    week = [m for m in log if str(m.get("at", "")) >= cutoff]
+    kcal = [m["calories"] for m in week if isinstance(m.get("calories"), (int, float))]
+    return jsonify({
+        "meals": log[:30],
+        "week": {"meals": len(week), "calories_known": len(kcal),
+                 "calories_total": round(sum(kcal)) if kcal else None},
+    })
 
 
 @app.post("/api/plan")
@@ -1125,6 +1173,33 @@ def api_shopping():
         logger.exception("Failed to read the shopping list")
         return jsonify({"error": "Couldn't load your shopping list right now."}), 500
     return jsonify({"items": items})
+
+
+@app.get("/api/expiry")
+def api_expiry():
+    """Expiry calendar for the next week: tracked use-by dates + estimated scan items."""
+    days = _clamp_int(request.args.get("days"), default=7, lo=3, hi=14)
+    try:
+        scan = _current_inventory()
+        perishables = storage.list_perishables()
+    except Exception:  # noqa: BLE001
+        logger.exception("Failed to load data for the expiry calendar")
+        return jsonify({"error": "Couldn't build the calendar right now."}), 500
+    return jsonify(expiry.build(scan, perishables, recommender.local_today(),
+                                normalize=recommender.normalize_ingredient, horizon=days))
+
+
+@app.get("/api/shopping/share")
+def api_shopping_share():
+    """The open shopping list grouped by aisle, plus ready-to-send text (WhatsApp / copy)."""
+    try:
+        items = storage.list_shopping(include_done=False)
+    except Exception:  # noqa: BLE001
+        logger.exception("Failed to read the shopping list for sharing")
+        return jsonify({"error": "Couldn't load your shopping list right now."}), 500
+    groups = shoplist.group(items, recommender.normalize_ingredient)
+    return jsonify({"groups": groups, "text": shoplist.as_text(groups),
+                    "count": sum(len(g["items"]) for g in groups)})
 
 
 @app.post("/api/shopping")

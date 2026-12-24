@@ -142,6 +142,17 @@
         </section>
         <p id="briefing-error" class="error-banner" role="alert" hidden></p>
 
+        <!-- Expiry calendar: what to eat on which day -->
+        <section id="expiry-cal" class="expiry-cal glass card-pad" aria-labelledby="expiry-title" hidden>
+          <div class="expiry-head">
+            <h2 id="expiry-title" class="section-title">Eat-by calendar</h2>
+            <span id="expiry-later" class="muted small"></span>
+          </div>
+          <p id="expiry-overdue" class="expiry-overdue" hidden></p>
+          <ol id="expiry-days" class="expiry-days"></ol>
+          <p class="muted small expiry-note">Days marked <span class="est-dot" aria-hidden="true">~</span> are estimates from typical fridge life and what the scan saw.</p>
+        </section>
+
         <div id="fridge-loading" class="loading" role="status" aria-live="polite" hidden>
           <span class="spinner" aria-hidden="true"></span>
           <span>Loading your fridge…</span>
@@ -211,11 +222,18 @@
             <div id="use-soon-list" class="use-soon-list"></div>
           </div>
 
+          <div id="leftovers-section" class="suggest-section leftovers-first" hidden>
+            <h3 class="section-title">Eat these first</h3>
+            <p class="muted small">Leftovers in your fridge. Finishing them beats cooking something new.</p>
+            <div id="leftovers-list" class="use-soon-list"></div>
+          </div>
+
           <div id="recipes-section" class="suggest-section">
             <h3 class="section-title">Cook now <span id="recipes-count" class="count-pill"></span></h3>
             <p id="recipes-empty" class="muted" hidden>Scan your fridge (or add some use-by items) to get recipe ideas.</p>
             <div id="cuisine-filter" class="cuisine-filter" role="group" aria-label="Filter by cuisine" hidden></div>
             <div id="recipes-list" class="recipes-list"></div>
+            <p id="meal-week" class="muted small meal-week" hidden></p>
           </div>
 
           <div id="shopping-section" class="suggest-section" hidden>
@@ -460,6 +478,11 @@
           </form>
           <p id="shop-msg" class="muted small" role="status" hidden></p>
           <ul id="shop-list" class="shop-list"></ul>
+          <div id="shop-share" class="shop-share" hidden>
+            <a id="shop-whatsapp" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+            <button id="shop-copy" class="btn btn-ghost btn-sm" type="button">Copy list</button>
+            <span id="shop-share-msg" class="muted small" role="status"></span>
+          </div>
           <p id="shop-empty" class="muted small">Your list is empty. Chef adds things here when a recipe needs them.</p>
         </section>
       </section>

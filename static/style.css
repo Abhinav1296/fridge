@@ -405,6 +405,7 @@ h1, h2, h3 { color: var(--text); }
   padding: 1.6rem 2rem 3rem;
   max-width: 1080px;
   width: 100%;
+  min-width: 0; /* a wide child (e.g. the scrolling calendar) must scroll, not widen the page */
   margin: 0 auto;
 }
 
@@ -2121,3 +2122,31 @@ h1, h2, h3 { color: var(--text); }
   .cook-timer-display.running { animation: none; }
   .cook-close:hover { transform: none; }
 }
+
+/* ---------- Shopping share ---------- */
+.shop-share { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.75rem; }
+.shop-share a.btn { text-decoration: none; }
+
+/* ---------- Eat-by calendar ---------- */
+.expiry-cal { margin: 0 0 1rem; }
+.expiry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.expiry-days { list-style: none; margin: 0.5rem 0 0; padding: 0 0 0.25rem; display: grid; grid-template-columns: repeat(7, minmax(6.75rem, 1fr)); gap: 0.5rem; overflow-x: auto; scroll-snap-type: x proximity; }
+.expiry-day { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.5rem; background: var(--glass-bg); min-height: 5rem; }
+.expiry-day:first-child { border-color: var(--use-soon); }
+.expiry-day.empty { opacity: 0.6; }
+.expiry-day-label { display: block; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.35rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.expiry-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.expiry-item { font-size: 0.78rem; font-weight: 600; line-height: 1.25; padding: 0.15rem 0.45rem; border-radius: 7px; background: var(--fresh-bg); color: var(--fresh); overflow-wrap: break-word; }
+.expiry-day:first-child .expiry-item { background: var(--use-soon-bg); color: var(--use-soon); }
+.expiry-item.est { background: transparent; border: 1px dashed currentColor; }
+.expiry-item.bad { background: var(--spoiled-bg); color: var(--spoiled); border-style: solid; }
+.expiry-overdue { margin: 0.25rem 0 0; font-weight: 600; color: var(--spoiled); }
+.expiry-note { margin: 0.5rem 0 0; }
+.est-dot { font-weight: 700; }
+@media (max-width: 760px) {
+  .expiry-days { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 7.5rem; overflow-x: auto; padding-bottom: 0.25rem; scroll-snap-type: x mandatory; }
+  .expiry-day { scroll-snap-align: start; }
+}
+
+.leftovers-first { border-left: 3px solid var(--use-soon); padding-left: 0.75rem; }
+.meal-week { margin-top: 0.75rem; }

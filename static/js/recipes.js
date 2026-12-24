@@ -183,6 +183,20 @@ function renderSuggestions(data) {
   els.useSoonCount.textContent = String(useSoon.length);
   for (const u of useSoon) els.useSoonList.appendChild(buildUseSoonRow(u));
 
+  // Leftovers first.
+  const leftovers = Array.isArray(data.leftovers) ? data.leftovers : [];
+  els.leftoversList.innerHTML = "";
+  els.leftoversSection.hidden = leftovers.length === 0;
+  for (const l of leftovers) {
+    const days = Number.isFinite(l.days_left)
+      ? (l.days_left < 0 ? "past its date" : l.days_left === 0 ? "eat today" : `${l.days_left} day${l.days_left === 1 ? "" : "s"} left`)
+      : "";
+    els.leftoversList.appendChild(buildUseSoonRow({
+      name: l.name, reason: days, severity: Number.isFinite(l.days_left) && l.days_left < 0 ? "overdue" : "soon",
+    }));
+  }
+  loadMealWeek();
+
   // Recipes (with a cuisine filter built from what's actually suggested).
   lastSuggestedRecipes = recipes;
   renderCuisineFilter(recipes);
@@ -204,6 +218,29 @@ function renderSuggestions(data) {
   }
 
   els.suggestBody.hidden = false;
+}
+
+async function loadMealWeek() {
+  try {
+    const response = await fetch("/api/meals");
+    if (!response.ok) return;
+    const data = await response.json();
+    const week = data.week || {};
+    if (!week.meals) {
+      els.mealWeek.hidden = true;
+      return;
+    }
+    let text = `This week you've cooked ${week.meals} meal${week.meals === 1 ? "" : "s"}`;
+    if (week.calories_total) {
+      text += `, about ${week.calories_total} kcal per serving across the ${week.calories_known} with known calories`;
+    }
+    const recent = (data.meals || []).slice(0, 3).map((m) => m.title).filter(Boolean);
+    if (recent.length) text += `. Latest: ${recent.join(", ")}. Chef avoids repeating these for 3 days.`;
+    els.mealWeek.textContent = text;
+    els.mealWeek.hidden = false;
+  } catch (_err) {
+    // optional
+  }
 }
 
 let lastSuggestedRecipes = [];
@@ -301,6 +338,12 @@ function buildRecipeCard(recipe) {
     uses.className = "recipe-tag recipe-tag-expiring";
     uses.textContent = `Uses your ${recipe.uses_expiring.join(", ")}`;
     tags.appendChild(uses);
+  }
+  if (recipe.cooked_recently) {
+    const rep = document.createElement("span");
+    rep.className = "recipe-tag recipe-tag-kcal";
+    rep.textContent = "Cooked recently";
+    tags.appendChild(rep);
   }
   if (recipe.cuisine_label) {
     const c = document.createElement("span");

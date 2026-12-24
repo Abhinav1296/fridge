@@ -39,6 +39,58 @@ async function loadFridge() {
     els.fridgeError.hidden = false;
   } finally {
     els.fridgeLoading.hidden = true;
+    loadExpiry();
+  }
+}
+
+// --- Eat-by calendar -------------------------------------------------------------
+async function loadExpiry() {
+  try {
+    const response = await fetch("/api/expiry?days=7");
+    if (!response.ok) return; // the calendar is a bonus — stay quiet
+    const data = await response.json().catch(() => null);
+    if (data) renderExpiry(data);
+  } catch (_err) {
+    // ignore
+  }
+}
+
+function renderExpiry(data) {
+  const days = Array.isArray(data.days) ? data.days : [];
+  const overdue = Array.isArray(data.overdue) ? data.overdue : [];
+  const any = overdue.length || days.some((d) => d.items && d.items.length);
+  els.expiryCal.hidden = !any;
+  if (!any) return;
+  els.expiryOverdue.hidden = overdue.length === 0;
+  els.expiryOverdue.textContent = overdue.length
+    ? `Past their date: ${overdue.map((e) => e.name).join(", ")}`
+    : "";
+  els.expiryLater.textContent = data.later_count ? `+${data.later_count} later` : "";
+  els.expiryDays.innerHTML = "";
+  for (const day of days) {
+    const li = document.createElement("li");
+    li.className = "expiry-day" + (day.items.length ? "" : " empty");
+    const head = document.createElement("span");
+    head.className = "expiry-day-label";
+    head.textContent = day.label;
+    li.appendChild(head);
+    const list = document.createElement("ul");
+    list.className = "expiry-items";
+    for (const item of day.items) {
+      const chip = document.createElement("li");
+      chip.className = `expiry-item${item.estimated ? " est" : ""}${item.freshness === "spoiled" ? " bad" : ""}`;
+      chip.textContent = (item.estimated ? "~ " : "") + item.name;
+      chip.title = item.estimated ? "Estimated from the scan" : "Your use-by date";
+      list.appendChild(chip);
+    }
+    if (!day.items.length) {
+      const none = document.createElement("li");
+      none.className = "expiry-none muted small";
+      none.textContent = "—";
+      list.appendChild(none);
+    }
+    li.appendChild(list);
+    els.expiryDays.appendChild(li);
   }
 }
 
