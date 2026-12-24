@@ -49,13 +49,28 @@ def prepare(path: str) -> bytes:
         return out.getvalue()
 
 
-def run_model(label: str, attempt, photos: list[tuple[str, bytes]], key: dict, deep: bool):
+def _scan_with_retry(attempt, image: bytes, deep: bool, retries: int, wait: float) -> dict:
+    """Free tiers rate-limit bursts: on a 429, wait and try again a few times."""
+    for tries_left in range(retries, -1, -1):
+        try:
+            return scan_slot(attempt, image, deep=deep)
+        except vision_service.RateLimitError:
+            if not tries_left:
+                raise
+            time.sleep(wait)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def run_model(label: str, attempt, photos: list[tuple[str, bytes]], key: dict, deep: bool,
+              pause: float = 0.0, retries: int = 3):
     """Scan every photo with one model. Returns (summary, per-photo details)."""
     scores, details, seconds, failures = [], [], [], 0
-    for name, image in photos:
+    for n, (name, image) in enumerate(photos):
+        if n and pause:
+            time.sleep(pause)
         started = time.time()
         try:
-            scan = scan_slot(attempt, image, deep=deep)
+            scan = _scan_with_retry(attempt, image, deep, retries, max(pause, 20.0))
         except vision_service.VisionServiceError as exc:
             failures += 1
             details.append({"photo": name, "error": explain(exc)})
@@ -88,6 +103,10 @@ def main() -> int:
     parser.add_argument("--deep", action="store_true", help="use the deep freshness prompt")
     parser.add_argument("--slots", help="comma-separated slot numbers, e.g. 1,4 (default: all)")
     parser.add_argument("--out", help="results file (default data/scan_eval/results[-deep].json)")
+    parser.add_argument("--rescore", metavar="RESULTS",
+                        help="re-grade the scans saved in a results file (no model calls)")
+    parser.add_argument("--pause", type=float, default=15.0,
+                        help="seconds between photos per model, to stay under free-tier limits")
     args = parser.parse_args()
 
     load_dotenv(os.path.join(ROOT, ".env"))
@@ -95,6 +114,8 @@ def main() -> int:
 
     with open(args.key, encoding="utf-8") as handle:
         key = json.load(handle)["photos"]
+    if args.rescore:
+        return rescore(args.rescore, key)
     photos = []
     for name in sorted(key):
         path = os.path.join(args.photos, name)
@@ -120,13 +141,55 @@ def main() -> int:
     def job(entry):
         slot, attempt, info = entry
         label = f"slot {slot} ({info['model']})"
-        summary, details = run_model(label, attempt, photos, key, args.deep)
+        summary, details = run_model(label, attempt, photos, key, args.deep, args.pause)
         return {"slot": slot, "model": info["model"], "provider": info["provider"],
                 **summary, "photos_detail": details}
 
     with ThreadPoolExecutor(max_workers=len(models)) as pool:
         results = list(pool.map(job, models))
 
+    print_table(results)
+    out = args.out or os.path.join(
+        ROOT, "data", "scan_eval", f"results{'-deep' if args.deep else ''}.json")
+    save(out, args.deep, [n for n, _ in photos], key, results)
+    return 0
+
+
+def rescore(path: str, key: dict) -> int:
+    """Grade the scans stored in a results file again against the current key/matcher."""
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    for model in data["models"]:
+        scores = []
+        for detail in model["photos_detail"]:
+            if "scan" not in detail or detail["photo"] not in key:
+                continue
+            score = scaneval.score_photo(key[detail["photo"]], {"items": detail["scan"]},
+                                         recommender.normalize_ingredient)
+            detail.update(score)
+            scores.append(score)
+        summary = scaneval.summarize(scores)
+        summary["failed_calls"] = model.get("failed_calls", 0)
+        summary["avg_seconds"] = model.get("avg_seconds")
+        model.update(summary)
+    print_table(data["models"])
+    save(path, data.get("deep", False), data["photos"], key, data["models"], data.get("date"))
+    return 0
+
+
+def save(out: str, deep: bool, photo_names: list[str], key: dict, results: list,
+         date: str | None = None) -> None:
+    drafts = sum(1 for p in key.values() if p.get("status") != "checked")
+    with open(out, "w", encoding="utf-8") as handle:
+        json.dump({
+            "date": date or dt.date.today().isoformat(), "deep": deep,
+            "photos": photo_names, "answer_key_drafts": drafts, "models": results,
+        }, handle, indent=1, ensure_ascii=False)
+        handle.write("\n")
+    print(f"\nSaved {os.path.relpath(out, ROOT)}")
+
+
+def print_table(results: list) -> None:
     print()
     print(f"{'slot':<5}{'model':<48}{'found':>8}{'correct':>9}{'count':>8}"
           f"{'spoilage':>10}{'false alarm':>13}{'fails':>7}{'secs':>7}")
@@ -135,19 +198,6 @@ def main() -> int:
               f"{_fmt(r['count_exact']):>8}{_fmt(r['spoilage_caught']):>10}"
               f"{_fmt(r['false_alarm_rate']):>13}{r['failed_calls']:>7}"
               f"{(r['avg_seconds'] or 0):>7.0f}")
-
-    out = args.out or os.path.join(
-        ROOT, "data", "scan_eval", f"results{'-deep' if args.deep else ''}.json")
-    drafts = sum(1 for p in key.values() if p.get("status") != "checked")
-    with open(out, "w", encoding="utf-8") as handle:
-        json.dump({
-            "date": dt.date.today().isoformat(), "deep": args.deep,
-            "photos": [n for n, _ in photos], "answer_key_drafts": drafts,
-            "models": results,
-        }, handle, indent=1, ensure_ascii=False)
-        handle.write("\n")
-    print(f"\nSaved {os.path.relpath(out, ROOT)}")
-    return 0
 
 
 if __name__ == "__main__":

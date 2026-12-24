@@ -35,6 +35,9 @@ import base64
 import json
 import logging
 import os
+import threading
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -54,6 +57,20 @@ _MAX_ATTEMPTS = 8
 # Network timeouts as (connect, read) seconds. Vision calls can be slow, so the
 # read timeout is generous while the connect timeout stays short.
 _REQUEST_TIMEOUT: tuple[int, int] = (10, 90)
+# While a healthier fallback is still waiting, don't sit on one slow model for 90 s.
+_FALLBACK_TIMEOUT: tuple[int, int] = (10, 60)
+
+# A slot whose provider just failed (down, overloaded, rate limited, timed out) is
+# moved to the back of the queue for this long, so the next scans go straight to a
+# model that works instead of waiting on the broken one again. Cooling slots are
+# still tried last, so nothing is ever lost.
+COOLDOWN_SECONDS = 600
+_cooldown_lock = threading.Lock()
+_cooldown: dict[str, float] = {}  # slot id -> unix time until which it is skipped
+# Optional shared store (the web app plugs in its database, so every server instance
+# learns about an outage at once). Both callables must be cheap and may raise.
+_store_get: Callable[[], Mapping[str, Any]] | None = None
+_store_set: Callable[[dict[str, float]], None] | None = None
 
 # --- Allowed enum values (used for normalization) ---------------------------
 
@@ -187,7 +204,14 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
     total = len(attempts)
     last_error: VisionServiceError | None = None
 
-    for index, attempt in enumerate(attempts, start=1):
+    # Healthy slots first (in configured order), then any that recently failed.
+    cooling = cooling_slots()
+    numbered = list(enumerate(attempts, start=1))
+    ordered = [e for e in numbered if _slot_id(*e) not in cooling] + [
+        e for e in numbered if _slot_id(*e) in cooling
+    ]
+
+    for index, (slot, attempt) in enumerate(ordered, start=1):
         payload = {
             "model": attempt.model,
             "temperature": 0,
@@ -203,12 +227,17 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
             ],
         }
 
+        timeout = _FALLBACK_TIMEOUT if index < total else _REQUEST_TIMEOUT
         try:
-            content = _call_chat_completions(attempt.base_url, attempt.api_key, payload)
+            content = _call_chat_completions(
+                attempt.base_url, attempt.api_key, payload, timeout=timeout
+            )
             data = _parse_model_json(content)
             result = _normalize(data)
         except VisionServiceError as exc:
             last_error = exc
+            if isinstance(exc, VisionAPIError):  # provider trouble, not a bad answer
+                _set_cooldown(_slot_id(slot, attempt), time.time() + COOLDOWN_SECONDS)
             more = total - index
             logger.warning(
                 "Vision attempt %d/%d failed (model=%s, base_url=%s): %s%s",
@@ -221,6 +250,8 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
             )
             continue
 
+        if _slot_id(slot, attempt) in cooling:
+            _set_cooldown(_slot_id(slot, attempt), None)  # it works again
         if index > 1:
             logger.info(
                 "Vision attempt %d/%d succeeded (model=%s) after %d failed attempt(s).",
@@ -236,6 +267,60 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
     # here because `attempts` is non-empty.)
     assert last_error is not None  # noqa: S101 — invariant guard for type-checkers
     raise last_error
+
+
+def set_cooldown_store(
+    get: Callable[[], Mapping[str, Any]] | None,
+    set_: Callable[[dict[str, float]], None] | None,
+) -> None:
+    """Share slot cooldowns across server instances (e.g. via the app's database)."""
+    global _store_get, _store_set
+    _store_get, _store_set = get, set_
+
+
+def cooling_slots(now: float | None = None) -> dict[str, float]:
+    """Slots currently being skipped: ``{slot id: until}`` (local + shared store)."""
+    now = time.time() if now is None else now
+    merged: dict[str, float] = {}
+    if _store_get is not None:
+        try:
+            for slot, until in (_store_get() or {}).items():
+                if isinstance(until, (int, float)):
+                    merged[str(slot)] = float(until)
+        except Exception:  # noqa: BLE001 — the store is an optimisation, never a blocker
+            logger.debug("Couldn't read shared vision cooldowns", exc_info=True)
+    with _cooldown_lock:
+        for slot, until in _cooldown.items():
+            merged[slot] = max(until, merged.get(slot, 0.0))
+    return {slot: until for slot, until in merged.items() if until > now}
+
+
+def reset_cooldowns() -> None:
+    with _cooldown_lock:
+        _cooldown.clear()
+
+
+def _slot_id(slot: int, attempt: _Attempt) -> str:
+    # Position, endpoint and model only: nothing derived from the API key is stored.
+    return f"{slot}|{attempt.base_url}|{attempt.model}"
+
+
+def _set_cooldown(slot_id: str, until: float | None) -> None:
+    with _cooldown_lock:
+        if until is None:
+            _cooldown.pop(slot_id, None)
+        else:
+            _cooldown[slot_id] = until
+    if _store_set is not None:
+        try:
+            current = cooling_slots()
+            if until is None:
+                current.pop(slot_id, None)
+            else:
+                current[slot_id] = until
+            _store_set(current)
+        except Exception:  # noqa: BLE001
+            logger.debug("Couldn't save shared vision cooldowns", exc_info=True)
 
 
 # --- Internal helpers -------------------------------------------------------
@@ -337,7 +422,10 @@ def _to_data_url(image_bytes: bytes) -> str:
     return f"data:{mime};base64,{b64}"
 
 
-def _call_chat_completions(base_url: str, api_key: str, payload: dict[str, Any]) -> str:
+def _call_chat_completions(
+    base_url: str, api_key: str, payload: dict[str, Any],
+    *, timeout: tuple[int, int] = _REQUEST_TIMEOUT,
+) -> str:
     """POST to the chat-completions endpoint and return the message content string.
 
     Raises the appropriate :class:`VisionServiceError` subclass on any failure.
@@ -350,7 +438,7 @@ def _call_chat_completions(base_url: str, api_key: str, payload: dict[str, Any])
 
     try:
         response = requests.post(
-            url, headers=headers, json=payload, timeout=_REQUEST_TIMEOUT
+            url, headers=headers, json=payload, timeout=timeout
         )
     except requests.exceptions.Timeout as exc:
         logger.warning("Vision API request timed out: %s", exc)

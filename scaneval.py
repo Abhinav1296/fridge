@@ -38,10 +38,19 @@ def _canon(name: str, normalize: Callable[[str], str] | None) -> str:
     return text.replace(" ", "_")
 
 
+def _stem(word: str) -> str:
+    """Crude stem so plurals/forms meet: strawberries~strawberry, pickled~pickle."""
+    for suffix in ("ies", "es", "ed", "s", "y", "e"):
+        if len(word) > len(suffix) + 2 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
 def _names_match(a: str, b: str) -> bool:
     if a == b:
         return True
-    wa, wb = set(a.split("_")), set(b.split("_"))
+    wa = {_stem(w) for w in a.split("_") if w}
+    wb = {_stem(w) for w in b.split("_") if w}
     return bool(wa and wb) and (wa <= wb or wb <= wa)
 
 

@@ -1,0 +1,582 @@
+{
+ "date": "2026-12-24",
+ "deep": false,
+ "photos": [
+  "t1.png",
+  "t10.png",
+  "t2.png",
+  "t3.png",
+  "t4.png",
+  "t5.png",
+  "t6.png",
+  "t7.png",
+  "t8.png",
+  "t9.png"
+ ],
+ "answer_key_drafts": 0,
+ "models": [
+  {
+   "slot": 4,
+   "model": "qwen/qwen3.8-27b",
+   "provider": "api.groq.com",
+   "photos": 10,
+   "found": 0.875,
+   "correct": 0.8615,
+   "count_exact": 0.8929,
+   "spoilage_caught": 0.5556,
+   "false_alarm_rate": 0.0,
+   "totals": {
+    "key_items": 64,
+    "scanned_items": 65,
+    "found": 56,
+    "correct": 56,
+    "count_right": 50,
+    "going_off": 9,
+    "caught": 5,
+    "fresh_found": 49,
+    "false_alarms": 0
+   },
+   "failed_calls": 0,
+   "avg_seconds": 16.2,
+   "photos_detail": [
+    {
+     "photo": "t1.png",
+     "seconds": 2.2,
+     "key_items": 8,
+     "scanned_items": 8,
+     "found": 7,
+     "correct": 7,
+     "count_right": 4,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 7,
+     "false_alarms": 0,
+     "missed": [
+      "curd"
+     ],
+     "extra": [
+      "packaged food"
+     ],
+     "scan": [
+      {
+       "name": "eggs",
+       "count": 8,
+       "freshness": "unknown"
+      },
+      {
+       "name": "milk",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "tomatoes",
+       "count": 5,
+       "freshness": "fresh"
+      },
+      {
+       "name": "red onions",
+       "count": 3,
+       "freshness": "fresh"
+      },
+      {
+       "name": "green bell pepper",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "spinach",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "carrots",
+       "count": 3,
+       "freshness": "fresh"
+      },
+      {
+       "name": "packaged food",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t10.png",
+     "seconds": 1.4,
+     "key_items": 4,
+     "scanned_items": 4,
+     "found": 4,
+     "correct": 4,
+     "count_right": 4,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 4,
+     "false_alarms": 0,
+     "missed": [],
+     "extra": [],
+     "scan": [
+      {
+       "name": "red onion",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "tomato",
+       "count": 2,
+       "freshness": "ripe"
+      },
+      {
+       "name": "lemon",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "water bottle",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t2.png",
+     "seconds": 1.9,
+     "key_items": 6,
+     "scanned_items": 6,
+     "found": 4,
+     "correct": 4,
+     "count_right": 4,
+     "going_off": 5,
+     "caught": 2,
+     "fresh_found": 1,
+     "false_alarms": 0,
+     "missed": [
+      "paneer",
+      "coriander"
+     ],
+     "extra": [
+      "cheese",
+      "herbs"
+     ],
+     "scan": [
+      {
+       "name": "tomato",
+       "count": 3,
+       "freshness": "use_soon"
+      },
+      {
+       "name": "banana",
+       "count": 2,
+       "freshness": "spoiled"
+      },
+      {
+       "name": "cheese",
+       "count": 2,
+       "freshness": "unknown"
+      },
+      {
+       "name": "cabbage",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "herbs",
+       "count": 1,
+       "freshness": "use_soon"
+      },
+      {
+       "name": "milk",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t3.png",
+     "seconds": 21.9,
+     "key_items": 4,
+     "scanned_items": 4,
+     "found": 4,
+     "correct": 4,
+     "count_right": 3,
+     "going_off": 3,
+     "caught": 3,
+     "fresh_found": 1,
+     "false_alarms": 0,
+     "missed": [],
+     "extra": [],
+     "scan": [
+      {
+       "name": "cooked rice",
+       "count": 1,
+       "freshness": "spoiled"
+      },
+      {
+       "name": "lemon",
+       "count": 1,
+       "freshness": "spoiled"
+      },
+      {
+       "name": "strawberry",
+       "count": 4,
+       "freshness": "spoiled"
+      },
+      {
+       "name": "green chili pepper",
+       "count": 3,
+       "freshness": "fresh"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t4.png",
+     "seconds": 22.6,
+     "key_items": 8,
+     "scanned_items": 9,
+     "found": 8,
+     "correct": 8,
+     "count_right": 7,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 8,
+     "false_alarms": 0,
+     "missed": [],
+     "extra": [
+      "Metal Container"
+     ],
+     "scan": [
+      {
+       "name": "Amul Butter",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Eggs",
+       "count": 6,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Cauliflower",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Red Onions",
+       "count": 2,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Mint",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Potatoes",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Water Bottle",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Pickled Vegetables",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Metal Container",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": [
+      "Green leafy vegetable in bottom drawer"
+     ]
+    },
+    {
+     "photo": "t5.png",
+     "seconds": 22.4,
+     "key_items": 7,
+     "scanned_items": 7,
+     "found": 7,
+     "correct": 7,
+     "count_right": 7,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 7,
+     "false_alarms": 0,
+     "missed": [],
+     "extra": [],
+     "scan": [
+      {
+       "name": "Eggs",
+       "count": 8,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Amul Cheese Slices",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Mango Pickle",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Soy Sauce",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Tomato Ketchup",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Orange Juice",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Water",
+       "count": 2,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t6.png",
+     "seconds": 22.5,
+     "key_items": 8,
+     "scanned_items": 8,
+     "found": 7,
+     "correct": 7,
+     "count_right": 6,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 7,
+     "false_alarms": 0,
+     "missed": [
+      "methi"
+     ],
+     "extra": [
+      "herbs"
+     ],
+     "scan": [
+      {
+       "name": "bitter melon",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "okra",
+       "count": 4,
+       "freshness": "fresh"
+      },
+      {
+       "name": "eggplant",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "carrot",
+       "count": 3,
+       "freshness": "fresh"
+      },
+      {
+       "name": "herbs",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "lemon",
+       "count": 2,
+       "freshness": "fresh"
+      },
+      {
+       "name": "ginger",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "garlic",
+       "count": 1,
+       "freshness": "fresh"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t7.png",
+     "seconds": 22.6,
+     "key_items": 8,
+     "scanned_items": 8,
+     "found": 5,
+     "correct": 5,
+     "count_right": 5,
+     "going_off": 1,
+     "caught": 0,
+     "fresh_found": 4,
+     "false_alarms": 0,
+     "missed": [
+      "spinach",
+      "paneer",
+      "milk"
+     ],
+     "extra": [
+      "Leafy Greens",
+      "Amul Papaz",
+      "Amul Butter"
+     ],
+     "scan": [
+      {
+       "name": "Bananas",
+       "count": 2,
+       "freshness": "ripe"
+      },
+      {
+       "name": "Papaya",
+       "count": 1,
+       "freshness": "ripe"
+      },
+      {
+       "name": "Apples",
+       "count": 3,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Green Grapes",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Leafy Greens",
+       "count": 1,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Cucumbers",
+       "count": 2,
+       "freshness": "fresh"
+      },
+      {
+       "name": "Amul Papaz",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Amul Butter",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": []
+    },
+    {
+     "photo": "t8.png",
+     "seconds": 22.4,
+     "key_items": 4,
+     "scanned_items": 4,
+     "found": 3,
+     "correct": 3,
+     "count_right": 3,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 3,
+     "false_alarms": 0,
+     "missed": [
+      "rajma"
+     ],
+     "extra": [
+      "cooked beans"
+     ],
+     "scan": [
+      {
+       "name": "yellow lentil stew",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "white yogurt",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "flatbread",
+       "count": 4,
+       "freshness": "unknown"
+      },
+      {
+       "name": "cooked beans",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": [
+      "Opaque white plastic container"
+     ]
+    },
+    {
+     "photo": "t9.png",
+     "seconds": 22.4,
+     "key_items": 7,
+     "scanned_items": 7,
+     "found": 7,
+     "correct": 7,
+     "count_right": 7,
+     "going_off": 0,
+     "caught": 0,
+     "fresh_found": 7,
+     "false_alarms": 0,
+     "missed": [],
+     "extra": [],
+     "scan": [
+      {
+       "name": "Amul Paneer",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Amul Masti",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Mixed Fruit Jam",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Green Peas",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "White Bread",
+       "count": 1,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Eggs",
+       "count": 6,
+       "freshness": "unknown"
+      },
+      {
+       "name": "Milk",
+       "count": 1,
+       "freshness": "unknown"
+      }
+     ],
+     "unidentified": []
+    }
+   ]
+  }
+ ]
+}

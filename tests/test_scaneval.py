@@ -20,6 +20,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ("loaf of bread", "bread"),
     ("panner", "paneer"),              # typo snapping still works
     ("chicken drumstick", "chicken"),  # an ingredient word is never dropped
+    ("Mixed Fruit Jam", "jam"),        # packaged names the scan test turned up
+    ("Amul Masti", "yogurt"),
+    ("Amul Taaza", "milk"),
+    ("green chili pepper", "green_chili"),
+    ("Pickled Vegetables", "pickle"),
 ])
 def test_scan_names_resolve(name, token):
     assert recommender.normalize_ingredient(name) == token
@@ -42,6 +47,12 @@ def test_score_photo_counts_found_correct_and_spoilage():
     assert (s["found"], s["correct"], s["count_right"]) == (3, 3, 2)
     assert (s["going_off"], s["caught"], s["false_alarms"]) == (2, 1, 1)
     assert s["missed"] == ["spinach"] and s["extra"] == ["Ketchup"]
+
+
+def test_loose_matching_handles_plurals_but_not_lookalikes():
+    assert scaneval._names_match("strawberry", "strawberries")
+    assert not scaneval._names_match("egg", "eggplant")
+    assert not scaneval._names_match("pea", "peanut")
 
 
 def test_exact_matches_win_over_loose_ones():

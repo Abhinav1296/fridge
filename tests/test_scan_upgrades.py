@@ -90,7 +90,7 @@ def test_corrections_learn_apply_and_cap():
 def test_deep_mode_adds_inspection_prompt(monkeypatch):
     sent = {}
 
-    def fake_call(base_url, api_key, payload):
+    def fake_call(base_url, api_key, payload, **_kw):
         sent["text"] = payload["messages"][1]["content"][0]["text"]
         return '{"items": [], "unidentified": []}'
 

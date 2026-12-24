@@ -56,6 +56,15 @@ def _init_db():
 def _fresh_model_health():
     """The agent remembers which models failed recently, process-wide; start each test clean."""
     agent._recent_failures.clear()
+    # Same for scan models: no cooldown carried between tests, and no shared DB store
+    # unless a test installs one on purpose.
+    import vision_service
+    vision_service.reset_cooldowns()
+    saved = (vision_service._store_get, vision_service._store_set)
+    vision_service.set_cooldown_store(None, None)
+    yield
+    vision_service.reset_cooldowns()
+    vision_service.set_cooldown_store(*saved)
 
 
 @pytest.fixture()

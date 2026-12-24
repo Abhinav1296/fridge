@@ -3,6 +3,8 @@ mapping and the fallback chain. ``requests.post`` is faked; nothing leaves the m
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import requests
 
@@ -157,3 +159,89 @@ def test_no_key_and_empty_image(monkeypatch):
         monkeypatch.delenv(f"VISION_BASE_URL{suffix}", raising=False)
     with pytest.raises(vs.VisionConfigError):
         vs.analyze_image(PNG)
+
+
+# --- cooldown: skip a model that just failed -----------------------------------------------
+
+def _scripted(monkeypatch, outcomes):
+    """Fake the HTTP call: outcomes maps model -> list of results (Exception or JSON text)."""
+    calls = []
+
+    def fake(_base, _key, payload, *, timeout=vs._REQUEST_TIMEOUT):
+        model = payload["model"]
+        calls.append((model, timeout))
+        result = outcomes[model].pop(0) if len(outcomes[model]) > 1 else outcomes[model][0]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(vs, "_call_chat_completions", fake)
+    return calls
+
+
+GOOD = '{"items": [{"name": "Milk", "count": 1}], "unidentified": []}'
+
+
+def test_failed_slot_is_skipped_on_the_next_scan(slots, monkeypatch):
+    calls = _scripted(monkeypatch, {
+        "m1": [vs.VisionAPIError("HTTP 503")], "m2": [GOOD], "m3": [GOOD]})
+    vs.analyze_image(PNG)
+    assert [m for m, _ in calls] == ["m1", "m2"]
+    calls.clear()
+    vs.analyze_image(PNG)
+    assert [m for m, _ in calls] == ["m2"]  # m1 is cooling: straight to the working model
+
+
+def test_cooling_slots_are_still_tried_last(slots, monkeypatch):
+    calls = _scripted(monkeypatch, {
+        "m1": [vs.VisionAPIError("down"), GOOD],
+        "m2": [vs.VisionAPIError("down")], "m3": [vs.VisionAPIError("down")]})
+    with pytest.raises(vs.VisionAPIError):
+        vs.analyze_image(PNG)
+    calls.clear()
+    out = vs.analyze_image(PNG)  # everything cooling: tried in order, m1 recovers
+    assert out["items"][0]["name"] == "Milk" and calls[0][0] == "m1"
+    assert not any(k.startswith("1|") for k in vs.cooling_slots())  # recovery clears it
+
+
+def test_bad_answer_does_not_cool_a_slot(slots, monkeypatch):
+    _scripted(monkeypatch, {"m1": ["not json"], "m2": [GOOD], "m3": [GOOD]})
+    vs.analyze_image(PNG)
+    assert vs.cooling_slots() == {}
+
+
+def test_fallbacks_get_a_shorter_wait_than_the_last_attempt(slots, monkeypatch):
+    calls = _scripted(monkeypatch, {
+        "m1": [vs.VisionAPIError("x")], "m2": [vs.VisionAPIError("x")], "m3": [GOOD]})
+    vs.analyze_image(PNG)
+    assert [t for _, t in calls] == [vs._FALLBACK_TIMEOUT, vs._FALLBACK_TIMEOUT,
+                                     vs._REQUEST_TIMEOUT]
+
+
+def test_shared_store_gets_slot_ids_without_keys(slots, monkeypatch):
+    saved = {}
+    vs.set_cooldown_store(lambda: dict(saved), lambda value: saved.update(value) or None)
+    _scripted(monkeypatch, {"m1": [vs.VisionAPIError("x")], "m2": [GOOD], "m3": [GOOD]})
+    vs.analyze_image(PNG)
+    assert list(saved) == ["1|https://one.test/v1|m1"]
+    assert "k1" not in json.dumps(saved)
+    vs.reset_cooldowns()  # another server instance: learns the outage from the store
+    assert "1|https://one.test/v1|m1" in vs.cooling_slots()
+
+
+def test_store_errors_never_break_a_scan(slots, monkeypatch):
+    def boom(*_a):
+        raise RuntimeError("db down")
+    vs.set_cooldown_store(boom, boom)
+    _scripted(monkeypatch, {"m1": [vs.VisionAPIError("x")], "m2": [GOOD], "m3": [GOOD]})
+    assert vs.analyze_image(PNG)["items"]
+
+
+def test_app_wires_the_cooldown_into_the_database(monkeypatch):
+    import app as app_module
+    import storage
+    app_module._install_vision_cooldown_store()
+    storage.set_state(app_module._VISION_COOLDOWN_KEY, {})
+    vs._set_cooldown("2|https://x.test|m", 9e12)
+    assert "2|https://x.test|m" in storage.get_state(app_module._VISION_COOLDOWN_KEY)
+    storage.set_state(app_module._VISION_COOLDOWN_KEY, {})
