@@ -205,6 +205,19 @@
         "yellow onion": "onion",
         "yellow onions": "onion",
         "yoghurt": "yogurt",
-        "zeera": "cumin"
+        "zeera": "cumin",
+        "amul masti": "yogurt",
+        "masti dahi": "yogurt",
+        "amul dahi": "yogurt",
+        "amul taaza": "milk",
+        "taaza": "milk",
+        "amul gold": "milk",
+        "mixed fruit jam": "jam",
+        "fruit jam": "jam",
+        "green chili pepper": "green_chili",
+        "green chilli pepper": "green_chili",
+        "mixed pickle": "pickle",
+        "pickled vegetables": "pickle",
+        "strawberries": "strawberry"
     }
 }

@@ -367,6 +367,20 @@ def analyze():
 MAX_PHOTOS = 4
 _CORRECTIONS_KEY = "scan_corrections"
 
+# Share "this scan model is down right now" across all server instances, so after one
+# failure every instance skips that model for a while (see vision_service cooldowns).
+_VISION_COOLDOWN_KEY = "vision_cooldown"
+
+
+def _install_vision_cooldown_store() -> None:
+    vision_service.set_cooldown_store(
+        lambda: storage.get_state(_VISION_COOLDOWN_KEY, {}) or {},
+        lambda value: storage.set_state(_VISION_COOLDOWN_KEY, value),
+    )
+
+
+_install_vision_cooldown_store()
+
 
 def _wants_deep() -> bool:
     raw = request.form.get("deep")

@@ -70,11 +70,17 @@ def explain(exc: Exception) -> str:
 
 
 def check_slot(attempt: vision_service._Attempt, image: bytes) -> None:
-    """One real scan call to one slot; raises the vision service's error if it fails.
+    """One real scan call to one slot; raises the vision service's error if it fails."""
+    scan_slot(attempt, image)
+
+
+def scan_slot(attempt: vision_service._Attempt, image: bytes, *, deep: bool = False) -> dict:
+    """Scan ``image`` with one slot only and return the normalized inventory.
 
     Mirrors the request :func:`vision_service.analyze_image` builds (same prompts, same
-    parsing), aimed at this single slot only.
+    parsing), aimed at this single slot. Used by the health check and the accuracy test.
     """
+    prompt = vision_service._USER_PROMPT + (vision_service._DEEP_PROMPT if deep else "")
     payload = {
         "model": attempt.model,
         "temperature": 0,
@@ -83,7 +89,7 @@ def check_slot(attempt: vision_service._Attempt, image: bytes) -> None:
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": vision_service._USER_PROMPT},
+                    {"type": "text", "text": prompt},
                     {"type": "image_url",
                      "image_url": {"url": vision_service._to_data_url(image)}},
                 ],
@@ -91,7 +97,7 @@ def check_slot(attempt: vision_service._Attempt, image: bytes) -> None:
         ],
     }
     content = vision_service._call_chat_completions(attempt.base_url, attempt.api_key, payload)
-    vision_service._normalize(vision_service._parse_model_json(content))
+    return vision_service._normalize(vision_service._parse_model_json(content))
 
 
 def check_slots(image: bytes) -> list[tuple[vision_service._Attempt, str | None, float]]:

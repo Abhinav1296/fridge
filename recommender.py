@@ -212,6 +212,9 @@ _DESCRIPTORS = frozenset({
 # genuinely new ingredient onto an unrelated token, low enough to catch real typos
 # ("panner"→paneer ≈ 0.83, "corriander"→coriander ≈ 0.95).
 _FUZZY_CUTOFF = 0.82
+# Similarity at which a name is treated as a plain typo of a known ingredient (typos
+# score ~0.94+, while "red tomatoes" vs "crushed tomatoes" is only ~0.86).
+_SURE_TYPO_CUTOFF = 0.9
 
 
 def _known_tokens() -> set[str]:
@@ -296,10 +299,10 @@ def _strip_descriptors(cleaned: str) -> str:
     return " ".join(words)
 
 
-def _fuzzy_snap(text: str) -> str | None:
+def _fuzzy_snap(text: str, cutoff: float = _FUZZY_CUTOFF) -> str | None:
     """Last-resort: snap a likely typo onto the closest known ingredient string. Returns
-    the canonical token or None if nothing is within :data:`_FUZZY_CUTOFF`."""
-    match = difflib.get_close_matches(text, _fuzzy_index(), n=1, cutoff=_FUZZY_CUTOFF)
+    the canonical token or None if nothing is within ``cutoff``."""
+    match = difflib.get_close_matches(text, _fuzzy_index(), n=1, cutoff=cutoff)
     return _fuzzy_index()[match[0]] if match else None
 
 
@@ -326,17 +329,46 @@ def normalize_ingredient(name: str) -> str:
         if resolved is not None:
             return resolved
 
+    # Near-certain typos ("tomatoe paste", "chedar cheese") snap first, so a misspelt
+    # first word is never mistaken for a brand and dropped.
+    sure = _fuzzy_snap(cleaned, cutoff=_SURE_TYPO_CUTOFF)
+    if sure is None and core != cleaned:
+        sure = _fuzzy_snap(core, cutoff=_SURE_TYPO_CUTOFF)
+    if sure is not None:
+        return sure
+
+    # Exact matches after dropping pack words ("spinach bunch", "bowl of curd") and
+    # leading brand/variety words ("amul milk", "red tomatoes") come BEFORE looser
+    # fuzzy guessing, which would otherwise snap "red tomatoes" to "crushed_tomatoes".
+    base = core or cleaned
+    unpacked = _strip_pack_words(base)
+    if unpacked and unpacked != base:
+        resolved = _resolve(unpacked) or _strip_brand_prefix(unpacked)
+        if resolved is not None:
+            return resolved
+    branded = _strip_brand_prefix(base)
+    if branded is not None:
+        return branded
+
     snapped = _fuzzy_snap(cleaned)
     if snapped is None and core != cleaned:
         snapped = _fuzzy_snap(core)
     if snapped is not None:
         return snapped
 
-    branded = _strip_brand_prefix(core or cleaned)
-    if branded is not None:
-        return branded
+    return base.replace(" ", "_")
 
-    return (core or cleaned).replace(" ", "_")
+
+# Container / pack words a scan often adds around the food itself.
+_PACK_WORDS = frozenset({
+    "bunch", "bunches", "pouch", "pouches", "packet", "packets", "pack", "bottle", "bottles",
+    "tray", "bowl", "box", "bag", "jar", "tub", "carton", "tin", "block", "slab", "loaf",
+    "container", "of",
+})
+
+
+def _strip_pack_words(text: str) -> str:
+    return " ".join(w for w in text.split() if w not in _PACK_WORDS)
 
 
 def _strip_brand_prefix(text: str) -> str | None:
@@ -344,8 +376,8 @@ def _strip_brand_prefix(text: str) -> str | None:
 
     Drops leading words (brand / marketing names) one at a time until the rest resolves —
     but never drops a word that is itself a recipe ingredient ("chicken drumstick" keeps
-    "chicken"). Only reached for names nothing else recognised, so every name that
-    resolved before resolves exactly as before.
+    "chicken"). Only reached for names that did not resolve directly; it runs before
+    fuzzy typo-snapping, and only returns an exact match for the remaining words.
     """
     words = text.split()
     recipe_tokens = _known_tokens()
