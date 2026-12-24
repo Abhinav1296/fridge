@@ -391,9 +391,71 @@ function renderResults(data) {
   if (Array.isArray(data.warnings)) notes.push(...data.warnings);
   els.scanMeta.textContent = notes.join(" · ");
   els.scanMeta.hidden = notes.length === 0;
+  renderScanChecks(data);
 
   els.editScan.hidden = false;
   els.resultsSection.hidden = false;
+}
+
+// Chef's checks on this scan: the second look at unsure items, and anything that
+// contradicts what was cooked or thrown out since the last scan (with a fix to confirm).
+function renderScanChecks(data) {
+  let box = document.getElementById("scan-checks");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "scan-checks";
+    box.className = "scan-checks";
+    els.scanMeta.insertAdjacentElement("afterend", box);
+  }
+  box.innerHTML = "";
+  const look = data.second_look;
+  const mismatches = Array.isArray(data.mismatches) ? data.mismatches : [];
+  if (look) {
+    const section = document.createElement("div");
+    section.className = "scan-check";
+    const head = document.createElement("p");
+    head.className = "scan-check-head";
+    const reasons = Array.isArray(look.reasons) ? look.reasons.join("; ") : "";
+    head.textContent = look.checked
+      ? `🔍 Chef double-checked this scan with a second look (${reasons}).`
+      : `🔍 Chef wanted a second look (${reasons}) but skipped it: ${look.skipped || "not available"}.`;
+    section.appendChild(head);
+    const lines = Array.isArray(look.lines) ? look.lines : [];
+    if (lines.length) {
+      const list = document.createElement("ul");
+      list.className = "scan-check-list small";
+      for (const text of lines) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        list.appendChild(li);
+      }
+      section.appendChild(list);
+    }
+    box.appendChild(section);
+  }
+  if (mismatches.length) {
+    const section = document.createElement("div");
+    section.className = "scan-check scan-check-warn";
+    const head = document.createElement("p");
+    head.className = "scan-check-head";
+    head.textContent = "⚠️ This scan doesn't match what you logged:";
+    section.appendChild(head);
+    const list = document.createElement("div");
+    list.className = "action-list";
+    for (const m of mismatches) {
+      const p = document.createElement("p");
+      p.className = "small";
+      p.textContent = m.text || m.name;
+      section.appendChild(p);
+      if (m.action && typeof renderActionCard === "function") {
+        if (typeof inlineActionIds !== "undefined") inlineActionIds.add(m.action.id);
+        list.appendChild(renderActionCard(m.action));
+      }
+    }
+    section.appendChild(list);
+    box.appendChild(section);
+  }
+  box.hidden = !look && !mismatches.length;
 }
 
 function buildItemCard(item) {

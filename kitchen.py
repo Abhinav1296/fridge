@@ -475,7 +475,43 @@ def _merge_into_inventory(
 
 # Executors the agent may *propose*; nothing outside this table can ever run from the
 # action queue, whatever a model (or injected text) asks for.
+SCAN_CORRECTION_NOTE = "Scan correction"  # matches scancheck.CORRECTION_NOTE
+
+
+def adjust_counts(entries: Sequence[Mapping[str, Any]], *, scan_id: Any = None) -> dict[str, Any]:
+    """Fix a scan that over-counted: take units off the fridge view without logging food.
+
+    Used when a scan contradicts what was cooked or thrown out (see :mod:`scancheck`).
+    Unlike :func:`cook_meal` it writes no waste-log events (nothing was eaten or wasted
+    just now) and clears no tracked perishables. Refused if a newer scan has replaced the
+    one it was meant for.
+
+    Raises:
+        KitchenError: no items, too many, or the scan it was meant for is no longer current.
+    """
+    if not entries:
+        raise KitchenError("Tell me which counts to fix.")
+    if len(entries) > MAX_COOK_ENTRIES:
+        raise KitchenError("That's a lot of items — please fix fewer at once.")
+    if scan_id is not None:
+        latest = storage.get_latest_scan() or {}
+        if str(latest.get("id")) != str(scan_id):
+            raise KitchenError("There's a newer scan now, so this fix is out of date.", 409)
+    rows = [
+        {"name": e["name"], "token": recommender.normalize_ingredient(e["name"]),
+         "qty": int(e["qty"])}
+        for e in entries
+    ]
+    recorded = storage.record_consumption(rows, note=SCAN_CORRECTION_NOTE)
+    return {
+        "adjusted": [f"{r['name']} −{r['qty']}" for r in rows],
+        "recorded": recorded,
+        "scopes": ["inventory"],
+    }
+
+
 _EXECUTORS = {
+    "adjust_counts": lambda a: adjust_counts(cook_entries(a), scan_id=a.get("scan_id")),
     "cook_meal": lambda a: cook_meal(cook_entries(a), title=str(a.get("title", ""))),
     "discard_items": lambda a: discard_items(cook_entries(a)),
     "resolve_perishable": lambda a: resolve_perishable(

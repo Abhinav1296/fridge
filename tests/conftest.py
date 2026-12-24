@@ -33,6 +33,7 @@ os.environ.setdefault("VISION_API_KEY", "test-key-unused")
 os.environ["AGENT_WATCH_MINUTES"] = "0"
 os.environ["AGENT_BRIEFING_LLM"] = "0"
 os.environ["AGENT_AUTO_BRIEFING"] = "0"  # no background re-checks racing the tests' DB
+os.environ["SCAN_DOUBLE_CHECK"] = "0"   # the second look calls the vision model again; tests opt in
 # "Today" for use-by math follows the household's zone; pin it so fixed-clock tests give the
 # same answer on every machine.
 os.environ["APP_TIMEZONE"] = "UTC"

@@ -24,6 +24,7 @@ els.memDiet.addEventListener("change", () => saveMemory("diet", els.memDiet.valu
 els.memAllergyForm.addEventListener("submit", addMemoryFromForm);
 els.memDislikeForm.addEventListener("submit", addMemoryFromForm);
 els.memClear.addEventListener("click", clearMemory);
+if (els.memLearnedReset) els.memLearnedReset.addEventListener("click", resetLearned);
 els.shopForm.addEventListener("submit", addShoppingItem);
 els.shopClear.addEventListener("click", clearBoughtShopping);
 if (els.restockAddall) els.restockAddall.addEventListener("click", addAllRestock);

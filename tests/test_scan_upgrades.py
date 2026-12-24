@@ -116,7 +116,7 @@ def test_configured_models_never_exposes_keys(monkeypatch):
 def _fake_vision(per_call, seen):
     calls = iter(per_call)
 
-    def fake(img, deep=False):
+    def fake(img, deep=False, **_kw):
         seen.append(deep)
         out = next(calls)
         if isinstance(out, Exception):

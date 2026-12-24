@@ -34,7 +34,7 @@ speak about ingredients in exactly the same canonical vocabulary.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
@@ -70,7 +70,8 @@ W_REPEAT = 1.5    # penalty per repeated dish (variety is nicer than cooking dal
 # Candidate-recipe gates: keep the model small and the plan realistic.
 _COVERAGE_FLOOR = 0.34    # skip dishes you have almost nothing for...
 _MAX_MISSING = 4          # ...and dishes that would need a big shop, unless they save waste
-_MAX_CANDIDATES = 60      # cap the model size (the bundled corpus is well under this)
+_MAX_CANDIDATES = 60      # cap the model size (the 1,285-recipe corpus is far over this)
+_MAX_EXPIRING_SHARE = 0.5  # at most this share of the cap goes to dishes using at-risk food
 _MAX_SLOTS = 21          # bound the horizon so the ILP stays tiny and fast
 
 # CBC time limit (seconds). The models here solve in milliseconds; this is just a guard.
@@ -90,6 +91,8 @@ def plan_meals(
     recipe_filter: Callable[[Mapping[str, Any]], bool] | None = None,
     cost_of: Callable[[str], float] | None = None,
     max_budget: float | None = None,
+    max_repeats: int | None = None,
+    exclude_ids: Collection[str] = (),
 ) -> dict[str, Any]:
     """Build a zero-waste meal plan for the current fridge state.
 
@@ -119,6 +122,9 @@ def plan_meals(
             new ingredients it must buy; on-hand and pantry items are free). Ignored unless
             ``cost_of`` is also provided. The solver will schedule fewer/cheaper new dishes
             rather than exceed it.
+        max_repeats: Optional cap on how many times one dish may appear in the plan (the
+            plan checker in :mod:`plancritic` lowers it when a plan repeats itself).
+        exclude_ids: Recipe ids never to schedule (the plan checker's "not this one").
 
     Returns:
         A JSON-serializable dict::
@@ -140,7 +146,17 @@ def plan_meals(
     capacity, urgent, use_soon = _fridge_state(
         inventory_items or [], perishables or [], today, use_soon_days
     )
-    candidates = _build_candidates(capacity, urgent, recipe_filter)
+    excluded = {str(i) for i in exclude_ids}
+    active_filter = recipe_filter
+    if excluded:
+
+        def active_filter(recipe: Mapping[str, Any]) -> bool:
+            if str(recipe.get("id")) in excluded:
+                return False
+            return recipe_filter(recipe) if recipe_filter is not None else True
+
+    candidates = _build_candidates(capacity, urgent, active_filter)
+    repeat_cap = max(1, int(max_repeats)) if max_repeats else None
 
     # Per-token prices for everything the plan might buy (empty when pricing isn't requested).
     prices = _price_table(candidates, cost_of)
@@ -151,16 +167,19 @@ def plan_meals(
     want_ilp = solver in ("auto", "ilp") and _HAS_PULP and bool(candidates)
     if want_ilp:
         try:
-            chosen = _solve_ilp(candidates, capacity, urgent, slots, prices, budget_cap)
+            chosen = _solve_ilp(candidates, capacity, urgent, slots, prices, budget_cap,
+                                repeat_cap)
             engine = "ilp"
         except Exception:  # pragma: no cover - solver runtime failure is environment-specific
             logger.exception("ILP solve failed; falling back to greedy heuristic")
-            chosen = _solve_greedy(candidates, capacity, urgent, slots, prices, budget_cap)
+            chosen = _solve_greedy(candidates, capacity, urgent, slots, prices, budget_cap,
+                                   repeat_cap)
             engine = "greedy"
     else:
         if solver == "ilp" and not _HAS_PULP:
             logger.info("PuLP not installed; using greedy heuristic for the meal plan")
-        chosen = _solve_greedy(candidates, capacity, urgent, slots, prices, budget_cap)
+        chosen = _solve_greedy(candidates, capacity, urgent, slots, prices, budget_cap,
+                               repeat_cap)
         engine = "greedy"
 
     result = _assemble(
@@ -269,12 +288,21 @@ def _build_candidates(
             }
         )
 
-    # A light prescore keeps the strongest candidates if the corpus ever grows past the cap.
-    candidates.sort(
-        key=lambda c: (len(c["expiring"]), c["coverage"], -len(c["missing"])),
-        reverse=True,
-    )
-    return candidates[:_MAX_CANDIDATES]
+    # A light prescore keeps the strongest candidates when the corpus is bigger than the cap.
+    # Dishes that use at-risk food rank first, but they get at most half the places: with a
+    # large corpus they could otherwise fill every place while all needing the same one or
+    # two expiring items, and a 21-slot week would end up with three meals.
+    def strength(c: Mapping[str, Any]) -> tuple[float, int]:
+        return (c["coverage"], -len(c["missing"]))
+
+    saving = sorted((c for c in candidates if c["expiring"]),
+                    key=lambda c: (len(c["expiring"]), *strength(c)), reverse=True)
+    others = sorted((c for c in candidates if not c["expiring"]), key=strength, reverse=True)
+    keep_saving = saving[: max(1, int(_MAX_CANDIDATES * _MAX_EXPIRING_SHARE))]
+    keep_others = others[: _MAX_CANDIDATES - len(keep_saving)]
+    if len(keep_others) < _MAX_CANDIDATES - len(keep_saving):  # few others: give places back
+        keep_saving = saving[: _MAX_CANDIDATES - len(keep_others)]
+    return keep_saving + keep_others
 
 
 def _price_table(
@@ -354,6 +382,7 @@ def _solve_ilp(
     slots: int,
     prices: Mapping[str, float] | None = None,
     max_budget: float | None = None,
+    max_repeats: int | None = None,
 ) -> list[int]:
     """Solve the meal plan exactly as an integer linear program; return chosen indices.
 
@@ -373,7 +402,8 @@ def _solve_ilp(
     prob = pulp.LpProblem("zero_waste_meal_plan", pulp.LpMaximize)
 
     n = len(candidates)
-    x = [pulp.LpVariable(f"x_{r}", lowBound=0, upBound=slots, cat="Integer") for r in range(n)]
+    upper = min(slots, max_repeats) if max_repeats else slots
+    x = [pulp.LpVariable(f"x_{r}", lowBound=0, upBound=upper, cat="Integer") for r in range(n)]
     z = [pulp.LpVariable(f"z_{r}", cat="Binary") for r in range(n)]
 
     urgent_used = sorted({i for c in candidates for i in c["expiring"]})
@@ -450,6 +480,7 @@ def _solve_greedy(
     slots: int,
     prices: Mapping[str, float] | None = None,
     max_budget: float | None = None,
+    max_repeats: int | None = None,
 ) -> list[int]:
     """Approximate the plan with a greedy fill, then improve it with local search.
 
@@ -474,6 +505,8 @@ def _solve_greedy(
 
     def _feasible(r: int) -> bool:
         if any(remaining.get(t, 0) < 1 for t in candidates[r]["match"]):
+            return False
+        if max_repeats and chosen.count(r) >= max_repeats:
             return False
         if max_budget is not None and _shop_cost([*chosen, r]) > max_budget:
             return False
@@ -513,6 +546,8 @@ def _solve_greedy(
             best_alt, best_obj = chosen[pos], current
             for r in range(len(candidates)):
                 if any(avail.get(t, 0) < 1 for t in candidates[r]["match"]):
+                    continue
+                if max_repeats and trial_base.count(r) >= max_repeats:
                     continue
                 if max_budget is not None and _shop_cost([*trial_base, r]) > max_budget:
                     continue

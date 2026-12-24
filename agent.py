@@ -62,6 +62,7 @@ import requests
 
 import budget
 import optimizer
+import plancritic
 import preferences
 import recommender
 import vision_service
@@ -269,17 +270,28 @@ def build_default_tools(
     def _run_plan(days: int, meals: int, max_budget: float | None) -> dict[str, Any]:
         """Shared core for the plan_meals and autopilot_week tools: a priced, day-grouped plan."""
         items, perishables = _inventory()
-        rules = preferences.build_filter(_memory())
-        plan = optimizer.plan_meals(
-            items,
-            perishables,
-            now=_now(),
-            days=days,
+        memory = _memory()
+        rules = preferences.build_filter(memory)
+        nutrition = _nutrition_map() or None
+
+        def make_plan(**fixes: Any) -> dict[str, Any]:
+            return optimizer.plan_meals(
+                items,
+                perishables,
+                now=_now(),
+                days=days,
+                meals_per_day=meals,
+                nutrition=nutrition,
+                recipe_filter=rules,
+                cost_of=budget.price_of,
+                max_budget=max_budget,
+                **fixes,
+            )
+
+        # Plan → critique → fix: Chef checks its own plan and re-plans what fails.
+        plan = plancritic.review_plan(
+            make_plan, {str(r.get("id")): r for r in recommender.all_recipes()}, memory,
             meals_per_day=meals,
-            nutrition=_nutrition_map() or None,
-            recipe_filter=rules,
-            cost_of=budget.price_of,
-            max_budget=max_budget,
         )
         # Return the decision-relevant fields (drop internal scoring detail).
         return {
@@ -300,6 +312,7 @@ def build_default_tools(
             "shopping_list": plan["shopping_list"],
             "metrics": plan["metrics"],
             "notes": plan["notes"],
+            "review": plan.get("review"),
             "household_rules_applied": rules is not None,
         }
 
@@ -970,6 +983,7 @@ def run_agent(
     memory: Mapping[str, Any] | None = None,
     now: datetime | None = None,
     on_step: StepCallback | None = None,
+    learned: str = "",
 ) -> dict[str, Any]:
     """Answer ``message`` by letting the model call ``tools`` until it can respond.
 
@@ -984,6 +998,8 @@ def run_agent(
         on_step: Optional progress callback, called with ``{"phase": "thinking"|"tool",
             ...}`` events as the agent works (for live UI updates). Its failures are
             logged and ignored — progress reporting never breaks an answer.
+        learned: One line on what past Confirm/Cancel taps taught (see :mod:`feedback`),
+            added to the system prompt.
 
     Returns:
         ``{"answer": str, "steps": [{"tool", "arguments", "result"}...], "mode": str,
@@ -999,7 +1015,8 @@ def run_agent(
         raise AgentConfigError(
             "No agent API key configured. Set LLM_API_KEY (or VISION_API_KEY) in your .env."
         )
-    context = {"memory": memory, "now": now, "on_step": on_step, "max_steps": max_steps}
+    context = {"memory": memory, "now": now, "on_step": on_step, "max_steps": max_steps,
+               "learned": learned}
 
     if mode == "json":
         return _converse(message, tools, history, models, use_tools=False, **context)
@@ -1039,9 +1056,12 @@ def _converse(
     memory: Mapping[str, Any] | None = None,
     now: datetime | None = None,
     on_step: StepCallback | None = None,
+    learned: str = "",
 ) -> dict[str, Any]:
     """Shared ReAct loop for both native-tools and JSON-action modes."""
     system = _system_prompt(tools, memory, now)
+    if learned:
+        system += f"\nLearned from the user's past Confirm/Cancel taps: {learned}"
     if not use_tools:
         system += _JSON_PROTOCOL + _json_tools_doc(tools)
 
@@ -1070,6 +1090,7 @@ def _converse(
             # Record the assistant's tool-call turn, then run each call. Every call gets a
             # tool message back (the API requires one per id), even ones over the cap.
             messages.append({"role": "assistant", "content": reply.get("content") or "", "tool_calls": calls})
+            first_step = len(state.steps)
             for index, call in enumerate(calls):
                 name = call.get("function", {}).get("name", "")
                 raw_args = call.get("function", {}).get("arguments") or "{}"
@@ -1084,6 +1105,11 @@ def _converse(
                     "name": name,
                     "content": json.dumps(result, default=str),
                 })
+            # Some models say what they're about to do alongside the tool calls; keep it
+            # (short, plain text) so the trace shows the plan as well as the actions.
+            thought = _short_thought(reply.get("content"))
+            if thought and len(state.steps) > first_step:
+                state.steps[first_step]["thought"] = thought
         else:
             content = reply.get("content") or ""
             action = _parse_json_action(content)
@@ -1136,7 +1162,9 @@ def _dispatch(
     _emit(on_step, {"phase": "tool", "status": "running", "tool": name, "label": label, "kind": kind})
 
     result = _run_tool(tools, name, args)
-    state.steps.append({"tool": name, "arguments": args, "result": result})
+    note = describe_step(name, result)
+    state.steps.append({"tool": name, "arguments": args, "result": result,
+                        "label": label, "kind": kind, "note": note})
 
     ok = not (isinstance(result, Mapping) and result.get("error"))
     if tool is not None and ok:
@@ -1147,8 +1175,85 @@ def _dispatch(
             if isinstance(action, Mapping) and action.get("id") is not None:
                 state.actions[action["id"]] = dict(action)
     _emit(on_step, {"phase": "tool", "status": "done" if ok else "error", "tool": name,
-                    "label": label, "kind": kind})
+                    "label": label, "kind": kind, "note": note})
     return result
+
+
+def _short_thought(content: Any, limit: int = 160) -> str:
+    """The first sentence of what a model said alongside its tool calls, as plain text."""
+    text = re.sub(r"[*#`_]+", "", str(content or ""))
+    text = " ".join(text.split())
+    if not text:
+        return ""
+    match = re.search(r"[.!?:](\s|$)", text)
+    if match and match.end() <= limit + 1:
+        text = text[: match.end()].strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def describe_step(name: str, result: Any) -> str:
+    """One plain-English line on what a tool call found or did (shown in Chef's trace).
+
+    Built only from the tool's own result, so the trace never claims more than happened.
+    """
+    if not isinstance(result, Mapping):
+        return ""
+    if result.get("error"):
+        return f"Problem: {str(result['error'])[:140]}"
+    r = result
+
+    def n(count: int, word: str) -> str:
+        return f"{count} {word}{'' if count == 1 else 's'}"
+
+    if name == "get_inventory":
+        tracked = list(r.get("tracked_use_by") or [])
+        close = [t for t in tracked if isinstance(t.get("days_left"), int) and t["days_left"] <= 2]
+        text = f"{n(int(r.get('item_count') or 0), 'item')} in the fridge"
+        if close:
+            text += f"; {_join([str(t.get('name')) for t in close][:3])} close to the use-by date"
+        return text
+    if name == "get_recommendations":
+        recipes = list(r.get("recipes") or [])
+        ready = sum(1 for x in recipes if x.get("can_make"))
+        text = f"{n(len(recipes), 'recipe')} found, {ready} you can make right now"
+        if r.get("use_soon"):
+            text += f"; {n(len(r['use_soon']), 'item')} to use soon"
+        return text
+    if name in ("plan_meals", "autopilot_week"):
+        plan = list(r.get("plan") or [])
+        cost = (r.get("metrics") or {}).get("shopping_cost")
+        text = f"{n(len(plan), 'meal')} planned"
+        if cost:
+            text += f", about {(r.get('metrics') or {}).get('currency', '')}{cost:g} to buy"
+        review = r.get("review") or {}
+        if review.get("fixed"):
+            text += (f"; checked it and fixed {n(len(review['fixed']), 'problem')}"
+                     f" in {n(int(review.get('rounds') or 1), 'round')}")
+        elif review:
+            text += "; checked it, no problems"
+        return text
+    if name == "search_recipes":
+        text = f"{n(len(r.get('results') or []), 'match')} for “{r.get('query', '')}”"
+        if r.get("hidden_for_allergies"):
+            text += f" ({r['hidden_for_allergies']} hidden for allergies)"
+        return text
+    if name == "get_waste_report":
+        return str(r.get("headline") or "No waste history yet")[:160]
+    if name == "get_shopping_list":
+        return f"{n(len(r.get('to_buy') or []), 'item')} on the shopping list"
+    if name == "get_preferences":
+        return f"Remembered: {str(r.get('summary') or 'nothing yet')[:140]}"
+    if name == "remember_preference":
+        return f"Saved {r.get('key')}: {r.get('value')}"
+    if name == "forget_preference":
+        return f"Forgot {r.get('key')}" + (f" ({r['value']})" if r.get("value") else "")
+    if name == "add_to_shopping_list":
+        added = [str(x) for x in r.get("added") or []]
+        return f"Added {_join(added[:4])}" if added else "Everything was already on the list"
+    if r.get("proposed"):
+        summary = str((r.get("action") or {}).get("summary") or "a change")
+        return f"Prepared “{summary}”, waiting for your Confirm"
+    return ""
 
 
 def _run_tool(tools: Mapping[str, Tool], name: str, args: Mapping[str, Any]) -> Any:
