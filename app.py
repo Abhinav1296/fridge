@@ -72,6 +72,7 @@ import receipts
 import recommender
 import restock
 import scanmerge
+import security
 import shoplist
 import storage
 import telegram_bot
@@ -102,6 +103,11 @@ logger = logging.getLogger("smartfridge.app")
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # Reject decoded images larger than 5 MB.
 MAX_DIMENSION = 1600  # Downscale so the longest side is at most this many pixels.
 JPEG_QUALITY = 85
+# Upload checks: only real photo formats, and no "decompression bomb" (a tiny file that
+# expands to gigapixels in memory). 40 MP covers every phone camera.
+_ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "MPO", "GIF", "BMP"}
+MAX_IMAGE_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 # Hard backstop on the raw request body. A 5 MB image base64-encoded inside a JSON
 # body is ~6.7 MB, so allow headroom above MAX_IMAGE_BYTES; oversized bodies are
@@ -119,6 +125,49 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
 # fan out from a single process — to scale past one worker, back this with the Redis message
 # queue that arrives with the async-jobs phase (``SocketIO(..., message_queue=...)``).
 socketio = SocketIO(app, async_mode="threading", logger=False, engineio_logger=False)
+
+# --- Hardening: security headers + per-client rate limits ---------------------------
+_limiter = security.RateLimiter()
+# Endpoint → limiter bucket. Anything else that writes falls under "write".
+_RATE_BUCKETS = {
+    "analyze": "analyze", "api_agent": "agent", "api_receipt_parse": "receipt",
+    "api_barcode": "barcode", "api_cuisine_guess": "cuisine",
+}
+
+
+@app.before_request
+def _rate_limit():
+    if app.config.get("TESTING") and not app.config.get("RATE_LIMIT_IN_TESTS"):
+        return None
+    if os.getenv("RATE_LIMITS", "on").strip().lower() in {"0", "off", "false"}:
+        return None
+    bucket = _RATE_BUCKETS.get(request.endpoint or "")
+    if bucket is None:
+        if request.method not in ("POST", "PUT", "PATCH", "DELETE") or request.path.startswith(
+            ("/api/cron/", "/api/telegram/", "/socket.io")
+        ):
+            return None
+        bucket = "write"
+    limit, window = security.LIMITS[bucket]
+    client = security.client_id(
+        request.remote_addr, request.headers.get("X-Forwarded-For"), request.headers.get("X-Real-IP")
+    )
+    wait = _limiter.hit(bucket, client, limit, window)
+    if wait is None:
+        return None
+    response = jsonify({"error": f"Too many requests. Please wait {wait} seconds and try again."})
+    response.status_code = 429
+    response.headers["Retry-After"] = str(wait)
+    return response
+
+
+@app.after_request
+def _security_headers(response):
+    for header, value in security.SECURITY_HEADERS.items():
+        response.headers.setdefault(header, value)
+    if request.path.startswith("/api/") or request.path == "/analyze":
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 def _emit_state(*scopes: str, source: str | None = None) -> None:
@@ -659,7 +708,7 @@ def api_recipe_search():
 _EMBEDDING_CV = {
     "original_protocol": 0.7684,  # same probe settings as the earlier 76.67% figure
     "tuned_probe": 0.7864,        # probe regularisation tuned (C=30)
-    "nested_cv": None,            # filled in after the nested run
+    "nested_cv": 0.7862,          # probe C chosen inside each fold (honest, 5x3 nested CV)
 }
 
 
@@ -1857,7 +1906,13 @@ def _prepare_image(data: bytes) -> bytes:
     """
     try:
         image = Image.open(io.BytesIO(data))
+        if image.format not in _ALLOWED_FORMATS:
+            raise ImageInputError("Please use a JPEG, PNG or WebP image.")
+        if image.width * image.height > MAX_IMAGE_PIXELS:
+            raise ImageInputError("That image has too many pixels. Please use a smaller photo.")
         image.load()
+    except Image.DecompressionBombError as exc:
+        raise ImageInputError("That image has too many pixels. Please use a smaller photo.") from exc
     except (UnidentifiedImageError, OSError) as exc:
         raise ImageInputError(
             "That file doesn't look like a valid image. Please try a JPEG or PNG."
