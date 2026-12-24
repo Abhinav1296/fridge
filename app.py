@@ -51,6 +51,7 @@ import logging
 import os
 import re
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 from dotenv import load_dotenv
@@ -64,19 +65,23 @@ import budget
 import cookmode
 import cuisine
 import expiry
+import feedback
 import kitchen
 import nutrition
 import offline_agent
 import optimizer
+import plancritic
 import preferences
 import receipts
 import recommender
 import restock
+import scancheck
 import scanmerge
 import security
 import shoplist
 import storage
 import telegram_bot
+import usage
 import vectorstore
 import vision_health
 import vision_service
@@ -401,8 +406,10 @@ def _scan_corrections() -> dict[str, str]:
 def _scan_images(images: list[bytes], source: str, *, deep: bool = False) -> dict:
     """Prepare, analyse (in parallel), merge, correct and record 1-4 photos."""
     prepared = [_prepare_image(raw) for raw in images]  # bad image → 400 before any API call
+    started = time.monotonic()
+    first: dict = {}
     if len(prepared) == 1:
-        results = [vision_service.analyze_image(prepared[0], deep=deep)]
+        results = [vision_service.analyze_image(prepared[0], deep=deep, report=first)]
         errors: list[Exception] = []
     else:
         from concurrent.futures import ThreadPoolExecutor
@@ -420,12 +427,53 @@ def _scan_images(images: list[bytes], source: str, *, deep: bool = False) -> dic
         if not results:
             raise errors[0]
     merged = scanmerge.merge_scans(results, recommender.normalize_ingredient)
+    second_look = None
+    if len(prepared) == 1:
+        merged, second_look = _second_look(
+            prepared[0], merged, first.get("model"), time.monotonic() - started
+        )
     merged, renamed = scanmerge.apply_corrections(merged, _scan_corrections())
     meta = {"photos": len(prepared), "deep": deep, "auto_corrected": renamed}
+    if second_look:
+        meta["second_look"] = second_look
     if errors:
         meta["warnings"] = [f"{len(errors)} of {len(prepared)} photos couldn't be read; "
                             "showing what the others found."]
     return {**_record_scan(merged, source), **meta}
+
+
+def _second_look(image: bytes, scan: dict, first_model, elapsed: float) -> tuple[dict, dict | None]:
+    """Double-check an unsure scan with a second model (see :mod:`scancheck`).
+
+    Returns the (possibly improved) scan and a report, or ``None`` when the scan was sure
+    of itself. Never raises: a failed second look just leaves the first one as it was.
+    """
+    if not scancheck.enabled():
+        return scan, None
+    reasons = scancheck.needs_second_look(scan)
+    if not reasons:
+        return scan, None
+    if elapsed > scancheck.TIME_BUDGET_S:
+        return scan, {"checked": False, "reasons": reasons, "skipped": "the first look was slow"}
+    info: dict = {}
+    try:
+        second = vision_service.analyze_image(
+            image, deep=True, avoid_models={first_model} if first_model else (),
+            report=info, max_attempts=2, read_timeout=scancheck.READ_TIMEOUT_S,
+            note_failures=False,  # a slow bonus check mustn't push a model down the list
+        )
+        second, _ = scanmerge.apply_corrections(second, _scan_corrections())
+        merged, report = scancheck.merge_second_look(scan, second, recommender.normalize_ingredient)
+    except Exception as exc:  # noqa: BLE001 — the second look is a bonus, never a blocker
+        logger.warning("Second look failed; keeping the first scan: %s", exc)
+        return scan, {"checked": False, "reasons": reasons,
+                      "skipped": "the second model was unavailable"}
+    report.update(
+        checked=True, reasons=reasons, model=info.get("model"),
+        same_model=bool(first_model) and info.get("model") == first_model,
+        lines=scancheck.report_text(report),
+    )
+    return merged, report
 
 
 def _scan_image(raw_bytes: bytes, source: str, *, refresh_briefing: bool = True) -> dict:
@@ -442,22 +490,61 @@ def _scan_image(raw_bytes: bytes, source: str, *, refresh_briefing: bool = True)
 def _record_scan(result: dict, source: str, *, refresh_briefing: bool = True) -> dict:
     """Save a finished scan to history and notify open tabs / the watcher."""
 
+    # Before the new snapshot replaces it: what did the last scan show, and what was cooked
+    # or thrown out since? A scan that contradicts that log gets a confirm-gated fix.
+    try:
+        mismatches = scancheck.find_mismatches(
+            storage.get_latest_scan(), storage.list_consumption(), result,
+            recommender.normalize_ingredient,
+        )
+    except Exception:  # noqa: BLE001 — a check, never a blocker
+        logger.exception("Couldn't compare the scan with the cooking log")
+        mismatches = []
+
     # Record the scan to history. This is additive and must never break the response,
     # so a storage failure is logged and the analysis is still returned to the user.
     try:
-        storage.save_scan(result, source)
+        scan_id = storage.save_scan(result, source)
     except Exception:  # noqa: BLE001 — history is best-effort, analysis is what matters
         logger.exception("Failed to record scan to history (analysis still returned)")
-    else:
-        # A new scan replaces the fridge snapshot — nudge open tabs to refresh inventory,
-        # and let the watcher look for anything about to go off.
-        _emit_state("inventory", source="scan")
-        if refresh_briefing:
-            _refresh_briefing("scan")
+        return result
+    # A new scan replaces the fridge snapshot — nudge open tabs to refresh inventory,
+    # and let the watcher look for anything about to go off.
+    result = dict(result)
+    flagged = _file_mismatch_fixes(mismatches, scan_id)
+    if flagged:
+        result["mismatches"] = flagged
+    _emit_state("inventory", *(["agent"] if flagged else []), source="scan")
+    if refresh_briefing:
+        _refresh_briefing("scan")
     return result
 
 
+def _file_mismatch_fixes(mismatches: list[dict], scan_id: int) -> list[dict]:
+    """File one 'fix the count' action per mismatch; return them for the scan reply."""
+    try:
+        storage.expire_actions(source=_SCANCHECK_SOURCE)  # an older scan's fixes are stale
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't expire old scan fixes")
+    out = []
+    for m in mismatches:
+        entry = {**m, "text": scancheck.mismatch_text(m)}
+        try:
+            entry["action"] = storage.create_action(
+                "adjust_counts",
+                {"items": [{"name": m["name"], "qty": m["extra"]}], "scan_id": scan_id},
+                f"Fix {m['name']}: take {m['extra']} off (the scan shows {m['scanned']}, "
+                f"about {m['expected']} expected)",
+                source=_SCANCHECK_SOURCE,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Couldn't file a scan fix for %s", m.get("name"))
+        out.append(entry)
+    return out
+
+
 _FRESHNESS_VALUES = {"fresh", "ripe", "use_soon", "spoiled", "unknown"}
+_SCANCHECK_SOURCE = "scancheck"
 
 
 @app.post("/api/scan/edit")
@@ -665,14 +752,16 @@ def api_plan():
         scan = _current_inventory()
         perishables = storage.list_perishables()
         nutrition = {row["item"]: row for row in storage.list_nutrition() if row.get("item")}
-        rules = preferences.build_filter(storage.get_memory())
+        memory = storage.get_memory()
+        rules = preferences.build_filter(memory)
     except Exception:  # noqa: BLE001 — a read failure shouldn't 500 the whole page
         logger.exception("Failed to load data for the meal plan")
         return jsonify({"error": "Couldn't load your fridge for planning right now."}), 500
 
     items = (scan or {}).get("items", [])
-    try:
-        plan = optimizer.plan_meals(
+
+    def make_plan(**fixes) -> dict:
+        return optimizer.plan_meals(
             items,
             perishables,
             days=days,
@@ -681,6 +770,15 @@ def api_plan():
             recipe_filter=rules,
             cost_of=budget.price_of,
             max_budget=max_budget,
+            **fixes,
+        )
+
+    try:
+        # Plan → critique → fix: the plan is checked (variety, real meals, goal, rules) and
+        # re-planned until it passes; ``review`` says what was found and fixed.
+        plan = plancritic.review_plan(
+            make_plan, {str(r.get("id")): r for r in recommender.all_recipes()}, memory,
+            meals_per_day=meals_per_day,
         )
         plan["by_day"] = budget.group_by_day(plan["plan"], meals_per_day)
     except Exception:  # noqa: BLE001 — the planner must never take the page down
@@ -1087,7 +1185,8 @@ def _ask_chef(message: str, *, history=None, on_step=None, source: str = "chat")
     if agent.configured():
         try:
             result = agent.run_agent(
-                message, tools=tools, history=history, memory=memory, on_step=on_step
+                message, tools=tools, history=history, memory=memory, on_step=on_step,
+                learned=feedback.summary(_learned_stats()),
             )
         except (AgentConfigError, AgentAPIError) as exc:
             logger.warning("Agent LLM unavailable, answering offline: %s", exc)
@@ -1215,7 +1314,32 @@ def api_agent_memory():
         "summary": preferences.summarize(memory),
         "keys": list(preferences.KEYS),
         "diets": list(preferences.DIETS),
+        "learned": feedback.describe(_learned_stats()),
     })
+
+
+def _learned_stats() -> dict:
+    """What the household's Confirm / Cancel taps say (see :mod:`feedback`); never fatal."""
+    try:
+        return feedback.learn(
+            storage.list_actions(limit=300), normalize=recommender.normalize_ingredient,
+            since=storage.get_state(feedback.RESET_KEY),
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't read past confirm/cancel taps")
+        return {}
+
+
+@app.post("/api/agent/learned/reset")
+def api_agent_learned_reset():
+    """Forget what Chef learned from past taps (taps before now are ignored from here on)."""
+    try:
+        storage.set_state(feedback.RESET_KEY, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    except Exception:  # noqa: BLE001
+        logger.exception("Failed to reset learned feedback")
+        return jsonify({"error": "Couldn't reset that right now."}), 500
+    _emit_state("memory", source="agent")
+    return jsonify({"reset": True, "learned": []})
 
 
 @app.post("/api/agent/memory")
@@ -1681,12 +1805,22 @@ def api_restock():
     except Exception:  # noqa: BLE001
         logger.exception("Failed to load restock inputs")
         return jsonify({"error": "Couldn't work out your restock list right now."}), 500
+    try:
+        forecasts = usage.forecast(
+            storage.scan_item_history(),
+            usage.on_hand_counts(on_hand, recommender.normalize_ingredient),
+            normalize=recommender.normalize_ingredient,
+        )
+    except Exception:  # noqa: BLE001 — run-out pace is a bonus; the waste-based list still works
+        logger.exception("Couldn't work out run-out pace; restocking from waste only")
+        forecasts = None
     return jsonify(
         restock.suggest_restock(
             events,
             on_hand,
             perishables=perishables,
             on_list=on_list,
+            forecasts=forecasts,
         )
     )
 

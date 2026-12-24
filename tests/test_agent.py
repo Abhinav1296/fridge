@@ -146,7 +146,10 @@ def test_tools_mode_runs_tool_then_answers(monkeypatch):
 
     assert result["answer"] == "You said paneer."
     assert result["mode"] == "tools"
-    assert result["steps"] == [{"tool": "echo", "arguments": {"value": "paneer"}, "result": {"echoed": "paneer"}}]
+    [step] = result["steps"]
+    assert {k: step[k] for k in ("tool", "arguments", "result")} == {
+        "tool": "echo", "arguments": {"value": "paneer"}, "result": {"echoed": "paneer"}}
+    assert step["label"] and step["kind"] and "note" in step   # readable trace fields
     assert calls_log == [("echo", {"value": "paneer"})]
     # The second call carried the tool result back to the model.
     assert any(m.get("role") == "tool" for m in transport.calls[1]["messages"])

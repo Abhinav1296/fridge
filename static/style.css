@@ -1121,6 +1121,12 @@ h1, h2, h3 { color: var(--text); }
 .plan-notes { margin-bottom: 1.25rem; }
 .plan-note { margin: 0 0 0.35rem; padding-left: 1.1rem; position: relative; color: var(--text); }
 .plan-note::before { content: "•"; position: absolute; left: 0.2rem; color: var(--primary); }
+.plan-review { margin: 0.6rem 0 0; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.plan-review summary { cursor: pointer; font-weight: 700; font-size: 0.88rem; }
+.plan-review-list { margin: 0.45rem 0 0.3rem; padding-left: 1.2rem; }
+.plan-review-list li { margin: 0.15rem 0; }
+.plan-review-list li[data-state="fixed"]::marker { content: "✓ "; color: var(--fresh); }
+.plan-review-list li[data-state="left"]::marker { content: "• "; color: var(--use-soon); }
 .plan-note:last-child { margin-bottom: 0; }
 
 .plan-meals-list {
@@ -1467,6 +1473,17 @@ h1, h2, h3 { color: var(--text); }
 .chef-steps { margin-top: 0.5rem; }
 .chef-steps summary { cursor: pointer; color: var(--primary); font-size: 0.8rem; font-weight: 700; }
 .chef-step { margin-top: 0.3rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; word-break: break-word; }
+.chef-trace { margin: 0.5rem 0 0; padding: 0 0 0 1.3rem; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.82rem; }
+.chef-trace-step { padding-left: 0.2rem; }
+.chef-trace-step::marker { color: var(--primary); font-weight: 700; }
+.chef-trace-head { display: flex; gap: 0.45rem; align-items: baseline; flex-wrap: wrap; }
+.chef-trace-kind { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.05rem 0.4rem; border-radius: 999px; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.chef-trace-step[data-kind="write"] .chef-trace-kind { background: color-mix(in srgb, var(--fresh) 16%, transparent); color: var(--fresh); }
+.chef-trace-step[data-kind="propose"] .chef-trace-kind { background: color-mix(in srgb, var(--use-soon) 18%, transparent); color: var(--use-soon); }
+.chef-trace-step[data-state="error"] .chef-trace-note { color: var(--use-soon); }
+.chef-trace-label { font-weight: 600; }
+.chef-trace-note { margin: 0.15rem 0 0; color: var(--text); opacity: 0.85; }
+.chef-trace-thought { margin: 0 0 0.15rem; font-style: italic; }
 .chef-form { display: flex; gap: 0.5rem; }
 .chef-input { flex: 1; }
 .chef-form .btn { flex-shrink: 0; }
@@ -1561,6 +1578,10 @@ h1, h2, h3 { color: var(--text); }
 .chip-x:hover { opacity: 1; background: var(--surface-2); }
 .mem-other { display: flex; flex-direction: column; gap: 0.3rem; }
 .mem-other:empty { display: none; }
+.mem-learned { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+.mem-learned-head { display: flex; justify-content: space-between; align-items: baseline; }
+.mem-learned-list { margin: 0.3rem 0 0; padding-left: 1.1rem; color: var(--text); }
+.mem-learned-list li { margin: 0.15rem 0; }
 .mem-other-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; }
 .mem-other-row .mem-label { flex: none; }
 .mem-value { flex: 1; min-width: 0; color: var(--text-muted); word-break: break-word; }
@@ -2200,3 +2221,10 @@ h1, h2, h3 { color: var(--text); }
 @media (max-width: 760px) { .tour { bottom: 5.5rem; left: 1rem; right: 1rem; width: auto; } }
 @media (prefers-reduced-motion: reduce) { .about-dialog[open], .tour { animation: none; } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Chef's checks on a scan (second look, mismatches with the cooking log) */
+.scan-checks { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.6rem 0; }
+.scan-check { padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.scan-check-warn { background: color-mix(in srgb, var(--use-soon) 10%, transparent); }
+.scan-check-head { margin: 0 0 0.3rem; font-weight: 700; font-size: 0.88rem; }
+.scan-check-list { margin: 0.2rem 0 0; padding-left: 1.2rem; }

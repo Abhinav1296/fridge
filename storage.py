@@ -407,6 +407,24 @@ def list_scans(limit: int = 50) -> list[dict[str, Any]]:
         return [_hydrate_scan(client, scan) for scan in scans]
 
 
+def scan_item_history(limit_scans: int = 30) -> list[dict[str, Any]]:
+    """Item counts across the most recent scans, in one query (oldest scan first).
+
+    Returns rows ``{scan_id, created_at, source, name, count}``. A scan with no items
+    yields no rows. Used to work out how fast the household goes through each item.
+    """
+    with _connect() as client:
+        return _rows_to_dicts(
+            client.execute(
+                "SELECT s.id AS scan_id, s.created_at, s.source, i.name, i.count "
+                "FROM scans s JOIN items i ON i.scan_id = s.id "
+                "WHERE s.id IN (SELECT id FROM scans ORDER BY id DESC LIMIT ?) "
+                "ORDER BY s.id ASC, i.id ASC",
+                [max(1, int(limit_scans))],
+            )
+        )
+
+
 def get_scan(scan_id: int) -> dict[str, Any] | None:
     """Return a single scan (with items + unidentified), or ``None`` if it doesn't exist."""
     with _connect() as client:

@@ -14,6 +14,7 @@ const ACTION_ICONS = {
   discard_items: "🗑️",
   track_expiry: "📅",
   add_shopping: "🛒",
+  adjust_counts: "🔢",
 };
 
 const ACTION_STATUS_TEXT = {
@@ -152,29 +153,59 @@ function appendChefBubble(role, text, payload) {
       bubble.appendChild(list);
     }
 
-    // Which tools it used (transparency), collapsed by default.
+    // How Chef got there: a numbered trace of what it looked at, found and did.
     const steps = Array.isArray(payload.steps) ? payload.steps : [];
-    if (steps.length) {
-      const details = document.createElement("details");
-      details.className = "chef-steps";
-      const summary = document.createElement("summary");
-      const via = payload.mode === "offline" ? "simple mode" : payload.model;
-      summary.textContent = `How Chef worked it out · ${steps.length} step${steps.length === 1 ? "" : "s"}${via ? " · " + via : ""}`;
-      details.appendChild(summary);
-      for (const step of steps) {
-        const failed = step.result && typeof step.result === "object" && step.result.error;
-        const line = document.createElement("div");
-        line.className = "chef-step muted small";
-        line.textContent = `${failed ? "⚠" : "✓"} ${step.tool}(${step.arguments ? JSON.stringify(step.arguments) : ""})`;
-        details.appendChild(line);
-      }
-      bubble.appendChild(details);
-    }
+    if (steps.length) bubble.appendChild(renderTrace(steps, payload));
   }
 
   els.chefLog.appendChild(bubble);
   els.chefLog.scrollTop = els.chefLog.scrollHeight;
   return bubble;
+}
+
+const TRACE_KIND = { read: "Looked", write: "Did", propose: "Asked you" };
+
+function renderTrace(steps, payload) {
+  const details = document.createElement("details");
+  details.className = "chef-steps";
+  const summary = document.createElement("summary");
+  const via = payload.mode === "offline" ? "simple mode" : payload.model;
+  summary.textContent = `How Chef worked it out · ${steps.length} step${steps.length === 1 ? "" : "s"}${via ? " · " + via : ""}`;
+  details.appendChild(summary);
+  const list = document.createElement("ol");
+  list.className = "chef-trace";
+  for (const step of steps) {
+    const failed = step.result && typeof step.result === "object" && step.result.error;
+    const item = document.createElement("li");
+    item.className = "chef-trace-step";
+    item.dataset.state = failed ? "error" : "done";
+    item.dataset.kind = step.kind || "read";
+    if (step.thought) {
+      const thought = document.createElement("p");
+      thought.className = "chef-trace-thought small muted";
+      thought.textContent = `💭 ${step.thought}`;
+      item.appendChild(thought);
+    }
+    const head = document.createElement("div");
+    head.className = "chef-trace-head";
+    const kind = document.createElement("span");
+    kind.className = "chef-trace-kind";
+    kind.textContent = TRACE_KIND[step.kind] || "Looked";
+    const label = document.createElement("span");
+    label.className = "chef-trace-label";
+    label.textContent = step.label || step.tool;
+    head.append(kind, label);
+    item.appendChild(head);
+    if (step.note) {
+      const note = document.createElement("p");
+      note.className = "chef-trace-note small";
+      note.textContent = `→ ${step.note}`;
+      item.appendChild(note);
+    }
+    list.appendChild(item);
+  }
+  details.appendChild(list);
+  return details;
 }
 
 function appendChefPending() {
@@ -231,7 +262,7 @@ function handleAgentStep(event) {
     delete run.open[event.tool];
     item.className = "chef-live-step";
     item.dataset.state = event.status === "error" ? "error" : "done";
-    item.textContent = text;
+    item.textContent = event.note ? `${text} → ${event.note}` : text;
     list.hidden = false;
   }
   els.chefLog.scrollTop = els.chefLog.scrollHeight;
@@ -455,9 +486,33 @@ function renderMemory(payload) {
     els.memOther.appendChild(row);
   }
 
+  renderLearned(payload && payload.learned);
   els.memClear.hidden = Object.keys(memory).length === 0;
   disarmMemClear();
   hideMemError();
+}
+
+// What Chef learned from Confirm / Cancel taps (suggestions it has stopped making).
+function renderLearned(learned) {
+  if (!els.memLearned) return;
+  const rows = Array.isArray(learned) ? learned : [];
+  els.memLearned.hidden = rows.length === 0;
+  els.memLearnedList.innerHTML = "";
+  for (const row of rows) {
+    const li = document.createElement("li");
+    li.textContent = row.text || `${row.kind}: ${row.name}`;
+    els.memLearnedList.appendChild(li);
+  }
+}
+
+async function resetLearned() {
+  try {
+    const response = await fetch("/api/agent/learned/reset", { method: "POST" });
+    if (!response.ok) throw new Error("reset failed");
+    renderLearned([]);
+  } catch (_err) {
+    showMemError("Couldn't reset what Chef learned right now.");
+  }
 }
 
 function renderChips(container, key, values) {

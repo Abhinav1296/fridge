@@ -160,6 +160,7 @@ function renderPlan(data) {
     p.textContent = note;
     els.planNotes.appendChild(p);
   }
+  if (data.review) els.planNotes.appendChild(buildPlanReview(data.review));
 
   // --- Day-by-day breakdown (Autopilot week) ---
   els.planByday.innerHTML = "";
@@ -214,6 +215,44 @@ function renderPlan(data) {
   }
 
   els.planBody.hidden = false;
+}
+
+// "Chef checked this plan": what the plan checker looked at, fixed, and couldn't fix.
+function buildPlanReview(review) {
+  const fixed = Array.isArray(review.fixed) ? review.fixed : [];
+  const remaining = Array.isArray(review.remaining) ? review.remaining : [];
+  const checks = Array.isArray(review.checks) ? review.checks : [];
+  const box = document.createElement("details");
+  box.className = "plan-review";
+  box.open = fixed.length > 0;
+  const summary = document.createElement("summary");
+  const rounds = review.rounds || 1;
+  summary.textContent = fixed.length
+    ? `🔍 Chef checked this plan and fixed ${fixed.length} problem${fixed.length === 1 ? "" : "s"} (${rounds} round${rounds === 1 ? "" : "s"})`
+    : "🔍 Chef checked this plan: no problems found";
+  box.appendChild(summary);
+  const list = document.createElement("ul");
+  list.className = "plan-review-list small";
+  for (const text of fixed) {
+    const li = document.createElement("li");
+    li.dataset.state = "fixed";
+    li.textContent = `Fixed: ${text}`;
+    list.appendChild(li);
+  }
+  for (const text of remaining) {
+    const li = document.createElement("li");
+    li.dataset.state = "left";
+    li.textContent = `Still there: ${text}`;
+    list.appendChild(li);
+  }
+  if (list.children.length) box.appendChild(list);
+  if (checks.length) {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = `Checked: ${checks.join(", ")}.`;
+    box.appendChild(p);
+  }
+  return box;
 }
 
 // One "big number + label" tile for the metrics/nutrition strips.

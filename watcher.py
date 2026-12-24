@@ -29,10 +29,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 import agent
+import feedback
 import preferences
 import recommender
 import restock
 import storage
+import usage
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +85,10 @@ def generate_briefing(
         )
         shopping_rows = storage.list_shopping(include_done=False)
         on_list = {str(row.get("item")) for row in shopping_rows}
-        low = _restock_facts(items, perishables, shopping_rows, now)
-        facts = _facts(rec, memory, on_list)
+        rejects = _learned_rejects(now)
+        low = [r for r in _restock_facts(items, perishables, shopping_rows, now)
+               if not feedback.is_rejected(rejects, "buy", str(r.get("token") or ""))]
+        facts = _facts(rec, memory, on_list, rejects)
         facts["restock"] = low
         digest = _digest(facts)
         previous = storage.latest_briefing(include_dismissed=True)
@@ -98,7 +102,7 @@ def generate_briefing(
             return None
 
         storage.expire_actions(source=SOURCE)  # yesterday's buttons go stale with the facts
-        actions = _file_actions(facts, inventory, perishables, memory, now)
+        actions = _file_actions(facts, inventory, perishables, memory, now, rejects)
         template = _headline(facts)
         polished = _polish(template, _lines(facts))
         body = {
@@ -113,8 +117,24 @@ def generate_briefing(
 # --- Facts ------------------------------------------------------------------------
 
 
+def _learned_rejects(now: datetime) -> set[tuple[str, str]]:
+    """Suggestions this household keeps cancelling (see :mod:`feedback`); never fatal."""
+    try:
+        stats = feedback.learn(
+            storage.list_actions(limit=300), normalize=recommender.normalize_ingredient,
+            now=now, since=storage.get_state(feedback.RESET_KEY),
+        )
+    except Exception:  # noqa: BLE001 — learning is a refinement, never a blocker
+        logger.exception("Couldn't read past confirm/cancel taps; not filtering")
+        return set()
+    return feedback.rejected(stats)
+
+
 def _facts(
-    rec: Mapping[str, Any], memory: Mapping[str, Any], on_list: set[str]
+    rec: Mapping[str, Any],
+    memory: Mapping[str, Any],
+    on_list: set[str],
+    rejects: set[tuple[str, str]] = frozenset(),
 ) -> dict[str, Any]:
     """Reduce a recommender result to the few facts a briefing is about."""
     use_soon = [
@@ -130,12 +150,16 @@ def _facts(
     for recipe in rec.get("recipes") or []:
         if not recipe.get("uses_expiring"):
             continue
+        if feedback.is_rejected(rejects, "cook", str(recipe.get("title") or "")):
+            continue  # the household keeps saying no to this dish
         if cook is None and recipe.get("can_make"):
             cook = {"id": recipe.get("id"), "title": recipe.get("title"),
                     "uses_expiring": list(recipe["uses_expiring"])}
         elif buy is None and not recipe.get("can_make") and 1 <= len(recipe.get("missing") or []) <= 3:
             missing = [m for m in recipe["missing"]
-                       if recommender.normalize_ingredient(m) not in blocked]
+                       if recommender.normalize_ingredient(m) not in blocked
+                       and not feedback.is_rejected(
+                           rejects, "buy", recommender.normalize_ingredient(m))]
             if len(missing) != len(recipe["missing"]):
                 continue  # would need an excluded ingredient — don't suggest buying for it
             buy = {"id": recipe.get("id"), "title": recipe.get("title"),
@@ -161,9 +185,14 @@ def _restock_facts(
     """
     try:
         events = storage.list_waste_events()
+        forecasts = usage.forecast(
+            storage.scan_item_history(),
+            usage.on_hand_counts(items, recommender.normalize_ingredient),
+            normalize=recommender.normalize_ingredient, now=now,
+        )
         result = restock.suggest_restock(
             events, items, perishables=perishables, on_list=shopping_rows,
-            now=now, top_n=MAX_RESTOCK,
+            now=now, top_n=MAX_RESTOCK, forecasts=forecasts,
         )
     except Exception:  # noqa: BLE001 — a restock hiccup must never sink the briefing
         logger.exception("Restock suggestion failed; skipping the nudge")
@@ -198,16 +227,25 @@ def _file_actions(
     perishables: Sequence[Mapping[str, Any]],
     memory: Mapping[str, Any],
     now: datetime,
+    rejects: set[tuple[str, str]] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """File the briefing's confirm-gated suggestions; return them (id, tool, summary)."""
+    """File the briefing's confirm-gated suggestions; return them (id, tool, summary).
+
+    A "throw out" the household has turned down before is not filed again; the briefing
+    says so instead (``facts["kept"]``).
+    """
     filed: list[dict[str, Any]] = []
 
     def keep(action: Mapping[str, Any] | None) -> None:
         if action and action.get("id") is not None:
             filed.append({k: action.get(k) for k in ("id", "tool", "summary", "status")})
 
-    if facts["discard"]:
-        names = [str(r["name"]) for r in facts["discard"]]
+    discard = [str(r["name"]) for r in facts["discard"]]
+    names = [n for n in discard if not feedback.is_rejected(
+        rejects, "discard", recommender.normalize_ingredient(n))]
+    if len(names) != len(discard) and isinstance(facts, dict):
+        facts["kept"] = [n for n in discard if n not in names]
+    if names:
         keep(storage.create_action(
             "discard_items",
             {"items": [{"name": n, "qty": 1} for n in names]},
@@ -284,6 +322,10 @@ def _headline(facts: Mapping[str, Any]) -> str:
 def _lines(facts: Mapping[str, Any]) -> list[str]:
     """The briefing's detail lines (always template-worded)."""
     lines = [f"{r['name']}: {r['reason']}." for r in facts["discard"]]
+    kept = list(facts.get("kept") or [])
+    if kept:
+        lines.append(f"Not asking to throw out {agent._join(kept)} again: you've said no "
+                     "to that before.")
     lines += [f"{r['name']}: {r['reason']}." for r in facts["soon"]]
     if facts["cook"]:
         c = facts["cook"]

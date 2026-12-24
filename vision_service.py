@@ -37,7 +37,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -163,7 +163,16 @@ _DEEP_PROMPT = (
 # --- Public API -------------------------------------------------------------
 
 
-def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
+def analyze_image(
+    image_bytes: bytes,
+    *,
+    deep: bool = False,
+    avoid_models: Collection[str] = (),
+    report: dict[str, Any] | None = None,
+    max_attempts: int | None = None,
+    read_timeout: int | None = None,
+    note_failures: bool = True,
+) -> dict[str, Any]:
     """Analyze fridge/box contents in ``image_bytes`` and return a normalized inventory.
 
     Args:
@@ -171,6 +180,14 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
             already validated size and downscaled if appropriate.
         deep: Ask for a careful, evidence-backed freshness inspection (see
             ``_DEEP_PROMPT``). Same number of calls; a slightly longer answer.
+        avoid_models: Models to try only after the others (a "second look" wants a
+            different model than the first; it still falls back to them).
+        report: If given, filled with ``{"model": ...}`` for the model that answered.
+        max_attempts: Try at most this many slots (an optional second look shouldn't
+            walk the whole fallback chain).
+        read_timeout: Cap each try's read timeout at this many seconds.
+        note_failures: Set False so failures here don't put a slot on cooldown (for
+            optional checks whose short timeout says nothing about the provider).
 
     Returns:
         A dict of the form ``{"items": [...], "unidentified": [...]}`` with every
@@ -206,10 +223,12 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
 
     # Healthy slots first (in configured order), then any that recently failed.
     cooling = cooling_slots()
+    avoid = set(avoid_models)
     numbered = list(enumerate(attempts, start=1))
-    ordered = [e for e in numbered if _slot_id(*e) not in cooling] + [
-        e for e in numbered if _slot_id(*e) in cooling
-    ]
+    ordered = sorted(numbered, key=lambda e: (_slot_id(*e) in cooling, e[1].model in avoid))
+    if max_attempts:
+        ordered = ordered[: max(1, int(max_attempts))]
+        total = len(ordered)
 
     for index, (slot, attempt) in enumerate(ordered, start=1):
         payload = {
@@ -228,6 +247,8 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
         }
 
         timeout = _FALLBACK_TIMEOUT if index < total else _REQUEST_TIMEOUT
+        if read_timeout:
+            timeout = (timeout[0], min(timeout[1], int(read_timeout)))
         try:
             content = _call_chat_completions(
                 attempt.base_url, attempt.api_key, payload, timeout=timeout
@@ -236,7 +257,7 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
             result = _normalize(data)
         except VisionServiceError as exc:
             last_error = exc
-            if isinstance(exc, VisionAPIError):  # provider trouble, not a bad answer
+            if note_failures and isinstance(exc, VisionAPIError):  # provider trouble
                 _set_cooldown(_slot_id(slot, attempt), time.time() + COOLDOWN_SECONDS)
             more = total - index
             logger.warning(
@@ -260,6 +281,8 @@ def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
                 attempt.model,
                 index - 1,
             )
+        if report is not None:
+            report["model"] = attempt.model
         return result
 
     # Every attempt failed. Re-raise the last error, preserving its type so the web

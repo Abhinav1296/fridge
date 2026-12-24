@@ -28,6 +28,7 @@ from typing import Any
 
 import budget
 import recommender
+import usage as pace
 
 # Mirrors storage.WASTE_USED / WASTE_WASTED — both mean the item left the fridge, so both
 # count towards "how fast you go through it".
@@ -49,6 +50,7 @@ def suggest_restock(
     min_uses: int = 2,
     low_threshold: int = 1,
     top_n: int = 8,
+    forecasts: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Work out which staples to restock from usage history + what's on hand.
 
@@ -65,6 +67,10 @@ def suggest_restock(
         min_uses: Times gone through in the window before an item counts as a staple.
         low_threshold: On-hand units at or below which a heavily-used staple is "running low".
         top_n: Maximum suggestions to return.
+        forecasts: Optional run-out forecasts from scan-to-scan usage (see
+            :func:`usage.forecast`). Items predicted to run out within
+            :data:`usage.SOON_DAYS` are suggested even without a waste-log history, and every
+            suggestion with a forecast says when it will run out.
 
     Returns:
         A dict with ``items`` (ranked suggestions), ``count``, ``total_cost`` (sum of the
@@ -138,6 +144,29 @@ def suggest_restock(
                 "est_cost": budget.price_of(token),
             }
         )
+
+    # Scan-to-scan pace: say when each item runs out, and add the ones about to.
+    forecasts = forecasts or {}
+    by_token = {s["token"]: s for s in suggestions}
+    for f in pace.running_out(forecasts):
+        token = f["token"]
+        if token in by_token or token in listed or token in recommender.PANTRY:
+            continue
+        stock = have.get(token, int(f.get("on_hand") or 0))
+        by_token[token] = {
+            "token": token, "name": f["name"], "uses": int(f.get("used") or 0), "used": 0,
+            "wasted": 0, "on_hand": stock, "status": "out" if stock <= 0 else "low",
+            "days_since_last": None, "reason": pace.pace_text(f),
+            "est_cost": budget.price_of(token),
+        }
+        suggestions.append(by_token[token])
+    for s in suggestions:
+        f = forecasts.get(s["token"])
+        if f and f.get("days_left") is not None:
+            s["runs_out_in_days"] = f["days_left"]
+            if s["reason"] != pace.pace_text(f):
+                s["reason"] = f"{s['reason']} {pace.pace_text(f)}"
+    any_history = any_history or bool(forecasts)
 
     suggestions.sort(key=_rank, reverse=True)
     suggestions = suggestions[: max(0, int(top_n))]
