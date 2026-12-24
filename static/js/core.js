@@ -246,7 +246,19 @@ const els = {
   webcamHint: document.getElementById("webcam-hint"),
 
   previewSection: document.getElementById("preview-section"),
-  preview: document.getElementById("preview"),
+  previewStrip: document.getElementById("preview-strip"),
+  photoCount: document.getElementById("photo-count"),
+  addPhoto: document.getElementById("add-photo"),
+  deepCheck: document.getElementById("deep-check"),
+  scanSteps: document.getElementById("scan-steps"),
+  editScan: document.getElementById("edit-scan"),
+  saveEdit: document.getElementById("save-edit"),
+  cancelEdit: document.getElementById("cancel-edit"),
+  editList: document.getElementById("edit-list"),
+  editAdd: document.getElementById("edit-add"),
+  editHint: document.getElementById("edit-hint"),
+  scanMeta: document.getElementById("scan-meta"),
+  chefAfterScan: document.getElementById("chef-after-scan"),
   analyze: document.getElementById("analyze"),
   clear: document.getElementById("clear"),
 
@@ -264,11 +276,10 @@ const els = {
 // --- Application state ------------------------------------------------------
 // Exactly one image source is "pending" at a time. `source` selects how we send it.
 const state = {
-  source: null, // "file" | "camera" | null
-  file: null, // File object (upload path)
-  dataUrl: null, // data URL string (camera path)
-  objectUrl: null, // object URL for the upload preview (revoked on clear)
+  photos: [], // up to MAX_PHOTOS: { file: Blob|null, dataUrl: string|null, url: string }
+  objectUrl: null, // legacy single-preview URL (kept so releaseObjectUrl stays safe)
   stream: null, // active MediaStream (camera)
+  lastScan: null, // the last scan result shown (for Edit list)
 };
 
 const FRESHNESS_LABELS = {
@@ -333,6 +344,7 @@ let frostRaf = null;
 function setLoading(isLoading) {
   els.loading.hidden = !isLoading;
   els.analyze.disabled = isLoading;
+  if (els.addPhoto) els.addPhoto.disabled = isLoading;
 }
 
 function showError(message) {
@@ -347,6 +359,9 @@ function hideError() {
 
 function clearResults() {
   els.resultsSection.hidden = true;
+  if (typeof exitEditMode === "function") exitEditMode();
+  if (els.scanMeta) els.scanMeta.hidden = true;
+  if (els.chefAfterScan) els.chefAfterScan.hidden = true;
   els.cards.innerHTML = "";
   els.unidentifiedCards.innerHTML = "";
   els.unidentifiedSection.hidden = true;

@@ -113,6 +113,7 @@ function applyScanMode() {
     item.setAttribute("aria-selected", String(on));
   }
   els.captureExtras.hidden = false;
+  if (typeof renderPreview === "function" && state.photos.length) renderPreview();
 }
 
 // --- Phone "more" sheet (Plan / Insights live here on small screens) --------
