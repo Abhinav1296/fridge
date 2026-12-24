@@ -2150,3 +2150,53 @@ h1, h2, h3 { color: var(--text); }
 
 .leftovers-first { border-left: 3px solid var(--use-soon); padding-left: 0.75rem; }
 .meal-week { margin-top: 0.75rem; }
+
+/* ---------- About dialog ---------- */
+.about-btn { font: 700 1rem/1 Georgia, "Times New Roman", serif; font-style: italic; }
+.sheet-about-i {
+  width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border-radius: 50%;
+  border: 2px solid var(--primary); color: var(--primary); font: italic 700 0.9rem/1 Georgia, serif;
+}
+.about-dialog {
+  width: min(720px, calc(100vw - 2rem)); max-height: min(86vh, 900px); padding: 0;
+  border: 1px solid var(--glass-border); border-radius: var(--radius-xl);
+  background: var(--glass-bg-strong); color: var(--text); box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.about-dialog[open] { display: flex; flex-direction: column; animation: about-in 0.25s var(--ease); }
+.about-dialog::backdrop { background: rgba(8, 20, 38, 0.45); backdrop-filter: blur(4px); }
+@keyframes about-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+.about-head { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem 0.5rem; }
+.about-head h2 { margin: 0; font-size: 1.3rem; }
+.about-body { padding: 0 1.25rem 1.25rem; overflow-y: auto; }
+.about-body h3 { font-size: 1rem; margin: 1.2rem 0 0.5rem; }
+.about-lede { margin: 0; color: var(--text-muted); }
+.about-flow { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.4rem; }
+.about-arch { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; }
+.about-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; }
+.about-stat { padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); display: grid; gap: 0.2rem; }
+.about-num { font-size: 1.5rem; font-weight: 800; color: var(--primary); }
+.about-cap { font-size: 0.78rem; color: var(--text-muted); line-height: 1.3; }
+.about-status { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.about-status-row { display: grid; grid-template-columns: 0.75rem 9rem minmax(0, 1fr); gap: 0.5rem; align-items: baseline; overflow-wrap: anywhere; }
+.about-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--unknown); }
+.about-status-row.ok .about-dot { background: var(--fresh); box-shadow: 0 0 0 3px var(--fresh-bg); }
+.about-status-row.down .about-dot { background: var(--spoiled); }
+.about-team { margin: 0; padding-left: 1.1rem; }
+.about-foot { margin: 1.2rem 0 0; }
+@media (max-width: 560px) { .about-status-row { grid-template-columns: 0.75rem minmax(0, 1fr); } .about-status-row > .muted { grid-column: 2; } }
+
+/* ---------- First-visit tour ---------- */
+.tour {
+  position: fixed; z-index: 60; right: 1.25rem; bottom: 1.25rem; width: min(360px, calc(100vw - 2rem));
+  padding: 1rem 1.1rem; border-radius: var(--radius); border: 1px solid var(--glass-border);
+  background: var(--glass-bg-strong); box-shadow: var(--shadow-lg);
+  animation: about-in 0.25s var(--ease);
+}
+.tour-step { margin: 0 0 0.2rem; }
+.tour-title { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.tour-text { margin: 0 0 0.8rem; }
+.tour-actions { display: flex; justify-content: space-between; gap: 0.5rem; }
+@media (max-width: 760px) { .tour { bottom: 5.5rem; left: 1rem; right: 1rem; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .about-dialog[open], .tour { animation: none; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

@@ -133,5 +133,7 @@ def test_api_about_has_no_secrets(client, monkeypatch):
     assert "SECRET" not in text and "sk-test" not in text
     assert data["recipes"]["total"] >= 1000
     assert data["embeddings"]["dim"] == 900
+    assert data["embeddings"]["cuisine_cv_accuracy"]["nested_cv"] > 0.78
+    assert isinstance(data["team"], list)
     assert data["status"]["vision_configured"] is True
     assert data["status"]["vision_models"][0] == {"provider": "example-provider.test", "model": "some/model"}

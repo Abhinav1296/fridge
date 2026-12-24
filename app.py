@@ -46,6 +46,7 @@ import base64
 import binascii
 import hmac
 import io
+import json
 import logging
 import os
 import re
@@ -747,7 +748,17 @@ def api_about():
         vision_models = vision_service.configured_models()
     except Exception:  # noqa: BLE001 — status must never break the page
         vision_models = []
+    team: list[dict[str, str]] = []
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "team.json"),
+                  encoding="utf-8") as handle:
+            raw_team = json.load(handle).get("members") or []
+        team = [{"name": str(m.get("name", ""))[:60], "role": str(m.get("role", ""))[:80]}
+                for m in raw_team if isinstance(m, dict) and str(m.get("name", "")).strip()]
+    except (OSError, ValueError, AttributeError):
+        team = []
     return jsonify({
+        "team": team,
         "recipes": {"total": len(recipes), "curated": len(recipes) - imported, "imported": imported},
         "embeddings": {
             "dim": emb.get("dim"), "vocab": emb.get("vocab_size") or len(emb.get("vectors", {})),

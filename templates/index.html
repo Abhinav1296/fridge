@@ -79,6 +79,7 @@
           <span class="live-dot" aria-hidden="true"></span>
           <span id="live-label" class="live-label">Connecting…</span>
         </span>
+        <button id="about-open" class="theme-toggle about-btn" type="button" aria-label="About Frost: how it works, accuracy and status" title="About Frost">i</button>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch between light and dark" title="Toggle dark mode">
           <svg class="ic ic-sun" aria-hidden="true"><use href="#ic-sun"/></svg>
           <svg class="ic ic-moon" aria-hidden="true"><use href="#ic-moon"/></svg>
@@ -737,6 +738,77 @@
       <button class="sheet-item" type="button" data-dest="cart"><svg class="ic" aria-hidden="true"><use href="#ic-cart"/></svg><span>Cart</span></button>
       <button class="sheet-item" type="button" data-dest="plan"><svg class="ic" aria-hidden="true"><use href="#ic-plan"/></svg><span>Plan</span></button>
       <button class="sheet-item" type="button" data-dest="insights"><svg class="ic" aria-hidden="true"><use href="#ic-insights"/></svg><span>Insights</span></button>
+      <button id="sheet-about" class="sheet-item" type="button"><span class="sheet-about-i" aria-hidden="true">i</span><span>About</span></button>
+    </div>
+  </div>
+
+  <!-- ===== About: how it works, accuracy, architecture, live status ===== -->
+  <dialog id="about-dialog" class="about-dialog glass" aria-labelledby="about-title">
+    <header class="about-head">
+      <h2 id="about-title">About Frost</h2>
+      <button id="about-close" class="icon-btn" type="button" aria-label="Close About">
+        <svg class="ic" aria-hidden="true"><use href="#ic-close"/></svg>
+      </button>
+    </header>
+    <div class="about-body">
+      <p class="about-lede">Frost looks at a photo of your fridge, works out what's inside and how fresh it is, and helps you cook it before it goes off.</p>
+
+      <section aria-labelledby="about-how">
+        <h3 id="about-how">How it works</h3>
+        <ol class="about-flow">
+          <li><strong>Scan.</strong> Up to 4 photos go to a vision model (with automatic fallbacks if one is busy). It lists each item, a count and a freshness call.</li>
+          <li><strong>Understand.</strong> Names are matched to ingredients (English, Hindi and brand names, plus fixes you've taught it).</li>
+          <li><strong>Suggest.</strong> Our own trained model ranks <span data-about="recipes">1,000+</span> recipes by what you have, what's expiring and how well the ingredients go together.</li>
+          <li><strong>Act.</strong> Chef (the assistant) plans meals, builds the shopping list and warns you before food is wasted. Anything that changes your data waits for your OK.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="about-acc">
+        <h3 id="about-acc">Accuracy (measured, not guessed)</h3>
+        <div class="about-stats">
+          <div class="about-stat"><span class="about-num" data-about="emb">—</span><span class="about-cap">ingredient model: cuisine test, 20 cuisines</span></div>
+          <div class="about-stat"><span class="about-num" data-about="cuisine1">—</span><span class="about-cap">cuisine guesser: exact cuisine</span></div>
+          <div class="about-stat"><span class="about-num" data-about="cuisine3">—</span><span class="about-cap">cuisine guesser: right one in top 3</span></div>
+          <div class="about-stat"><span class="about-num" data-about="indian">—</span><span class="about-cap">Indian recipes recognised as Indian</span></div>
+        </div>
+        <p class="muted small">All numbers are 5-fold cross-validation on about 40,000 labelled recipes the models never trained on in that fold. The ingredient model learned from about 2.5 million recipes.</p>
+      </section>
+
+      <section aria-labelledby="about-arch">
+        <h3 id="about-arch">Architecture</h3>
+        <ul class="about-arch">
+          <li><strong>Web app:</strong> Python (Flask) + plain JavaScript, live updates over Socket.IO.</li>
+          <li><strong>Data:</strong> Turso (cloud SQLite) for scans, plans and lists.</li>
+          <li><strong>Our ML:</strong> <span data-about="dim">900</span>-dimension ingredient embeddings (word2vec + FastText + PPMI-SVD) and a cuisine classifier, both trained by us and served in pure Python.</li>
+          <li><strong>External AI:</strong> a vision model for photos and a language model for Chef, through OpenAI-compatible APIs.</li>
+          <li><strong>Hosting:</strong> Vercel, with GitHub Actions for scheduled checks and Telegram alerts.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="about-status">
+        <h3 id="about-status">Live status</h3>
+        <ul id="about-status-list" class="about-status"></ul>
+      </section>
+
+      <section id="about-team" aria-labelledby="about-team-title" hidden>
+        <h3 id="about-team-title">Team</h3>
+        <ul id="about-team-list" class="about-team"></ul>
+      </section>
+
+      <p class="about-foot muted small">
+        <button id="about-tour" class="btn-link" type="button">Replay the quick tour</button>
+      </p>
+    </div>
+  </dialog>
+
+  <!-- ===== First-visit tour (skippable) ===== -->
+  <div id="tour" class="tour glass" role="dialog" aria-modal="false" aria-labelledby="tour-title" hidden>
+    <p class="tour-step muted small" id="tour-count"></p>
+    <h3 id="tour-title" class="tour-title"></h3>
+    <p id="tour-text" class="tour-text"></p>
+    <div class="tour-actions">
+      <button id="tour-skip" class="btn btn-ghost btn-sm" type="button">Skip tour</button>
+      <button id="tour-next" class="btn btn-primary btn-sm" type="button">Next</button>
     </div>
   </div>
 
@@ -844,6 +916,7 @@
   <script src="{{ url_for('static', filename='js/briefing.js') }}"></script>
   <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
   <script src="{{ url_for('static', filename='js/cookmode.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/about.js') }}"></script>
   <script src="{{ url_for('static', filename='js/wiring.js') }}"></script>
   <script src="{{ url_for('static', filename='js/startup.js') }}"></script>
 </body>

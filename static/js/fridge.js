@@ -79,8 +79,17 @@ function renderExpiry(data) {
     for (const item of day.items) {
       const chip = document.createElement("li");
       chip.className = `expiry-item${item.estimated ? " est" : ""}${item.freshness === "spoiled" ? " bad" : ""}`;
-      chip.textContent = (item.estimated ? "~ " : "") + item.name;
-      chip.title = item.estimated ? "Estimated from the scan" : "Your use-by date";
+      if (item.estimated) {
+        const mark = document.createElement("span");
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = "~ ";
+        chip.appendChild(mark);
+      }
+      chip.append(item.name);
+      const why = document.createElement("span");
+      why.className = "sr-only";
+      why.textContent = item.estimated ? " (estimated from the scan)" : " (your use-by date)";
+      chip.appendChild(why);
       list.appendChild(chip);
     }
     if (!day.items.length) {
