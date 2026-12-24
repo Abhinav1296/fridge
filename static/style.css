@@ -961,6 +961,18 @@ h1, h2, h3 { color: var(--text); }
 .recipe-tag { font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px; }
 .recipe-tag-ready { color: var(--fresh); background: var(--fresh-bg); }
 .recipe-tag-expiring { color: var(--use-soon); background: var(--use-soon-bg); }
+.recipe-tag-cuisine, .recipe-tag-kcal { color: var(--text-muted); background: var(--surface); border: 1px solid var(--border); }
+.recipe-why { margin: 0; font-style: italic; }
+.cuisine-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.75rem; }
+.cuisine-chip {
+  font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+  padding: 0.3rem 0.75rem; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.cuisine-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.cuisine-chip[aria-pressed="true"] { background: var(--primary); border-color: transparent; color: var(--primary-contrast); }
+.cuisine-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .recipe-chip-row { margin: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .recipe-chip-label { flex-shrink: 0; }
 .chip-have { color: var(--fresh); background: var(--fresh-bg); }

@@ -92,6 +92,7 @@ const els = {
   useSoonCount: document.getElementById("use-soon-count"),
   recipesSection: document.getElementById("recipes-section"),
   recipesList: document.getElementById("recipes-list"),
+  cuisineFilter: document.getElementById("cuisine-filter"),
   recipesCount: document.getElementById("recipes-count"),
   recipesEmpty: document.getElementById("recipes-empty"),
   shoppingSection: document.getElementById("shopping-section"),

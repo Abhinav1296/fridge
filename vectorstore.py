@@ -214,6 +214,8 @@ class RecipeSearcher:
             "title": recipe.get("title") or rid,
             "tags": list(recipe.get("tags", [])),
             "time_min": recipe.get("time_min"),
+            "cuisine_label": recipe.get("cuisine_label"),
+            "calories": recipe.get("calories"),
             "ingredients": [self._prettify(tok) for tok in self._ingredients[rid]],
             "score": round(score, 4),
             "similarity": round(similarity, 3),

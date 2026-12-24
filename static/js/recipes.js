@@ -183,11 +183,10 @@ function renderSuggestions(data) {
   els.useSoonCount.textContent = String(useSoon.length);
   for (const u of useSoon) els.useSoonList.appendChild(buildUseSoonRow(u));
 
-  // Recipes.
-  els.recipesList.innerHTML = "";
-  els.recipesCount.textContent = String(recipes.length);
-  els.recipesEmpty.hidden = recipes.length > 0;
-  for (const r of recipes) els.recipesList.appendChild(buildRecipeCard(r));
+  // Recipes (with a cuisine filter built from what's actually suggested).
+  lastSuggestedRecipes = recipes;
+  renderCuisineFilter(recipes);
+  renderRecipeList();
 
   // Shopping.
   els.shoppingList.innerHTML = "";
@@ -205,6 +204,52 @@ function renderSuggestions(data) {
   }
 
   els.suggestBody.hidden = false;
+}
+
+let lastSuggestedRecipes = [];
+let activeCuisine = "all";
+
+function renderCuisineFilter(recipes) {
+  const counts = new Map();
+  for (const r of recipes) {
+    if (!r.cuisine) continue;
+    const entry = counts.get(r.cuisine) || { label: r.cuisine_label || r.cuisine, n: 0 };
+    entry.n += 1;
+    counts.set(r.cuisine, entry);
+  }
+  els.cuisineFilter.innerHTML = "";
+  if (counts.size < 2) {
+    els.cuisineFilter.hidden = true;
+    activeCuisine = "all";
+    return;
+  }
+  if (activeCuisine !== "all" && !counts.has(activeCuisine)) activeCuisine = "all";
+  const options = [["all", { label: "All", n: recipes.length }],
+    ...[...counts.entries()].sort((a, b) => b[1].n - a[1].n)];
+  for (const [key, { label, n }] of options) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cuisine-chip";
+    btn.setAttribute("aria-pressed", String(key === activeCuisine));
+    btn.textContent = `${label} · ${n}`;
+    btn.addEventListener("click", () => {
+      activeCuisine = key;
+      renderCuisineFilter(lastSuggestedRecipes);
+      renderRecipeList();
+    });
+    els.cuisineFilter.appendChild(btn);
+  }
+  els.cuisineFilter.hidden = false;
+}
+
+function renderRecipeList() {
+  const shown = activeCuisine === "all"
+    ? lastSuggestedRecipes
+    : lastSuggestedRecipes.filter((r) => r.cuisine === activeCuisine);
+  els.recipesList.innerHTML = "";
+  els.recipesCount.textContent = String(shown.length);
+  els.recipesEmpty.hidden = lastSuggestedRecipes.length > 0;
+  for (const r of shown) els.recipesList.appendChild(buildRecipeCard(r));
 }
 
 function buildUseSoonRow(u) {
@@ -257,7 +302,28 @@ function buildRecipeCard(recipe) {
     uses.textContent = `Uses your ${recipe.uses_expiring.join(", ")}`;
     tags.appendChild(uses);
   }
+  if (recipe.cuisine_label) {
+    const c = document.createElement("span");
+    c.className = "recipe-tag recipe-tag-cuisine";
+    c.textContent = recipe.cuisine_label;
+    c.title = "Cuisine guessed by our trained classifier";
+    tags.appendChild(c);
+  }
+  if (Number.isFinite(recipe.calories)) {
+    const kcal = document.createElement("span");
+    kcal.className = "recipe-tag recipe-tag-kcal";
+    kcal.textContent = `${Math.round(recipe.calories)} kcal`;
+    kcal.title = "Per serving, from the source recipe";
+    tags.appendChild(kcal);
+  }
   if (tags.children.length) card.appendChild(tags);
+
+  if (recipe.why) {
+    const why = document.createElement("p");
+    why.className = "recipe-why muted small";
+    why.textContent = recipe.why;
+    card.appendChild(why);
+  }
 
   // Have / need chip rows.
   if (Array.isArray(recipe.matched) && recipe.matched.length) {

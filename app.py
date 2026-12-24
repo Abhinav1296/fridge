@@ -61,6 +61,7 @@ import agent
 import analytics
 import budget
 import cookmode
+import cuisine
 import kitchen
 import nutrition
 import offline_agent
@@ -69,6 +70,7 @@ import preferences
 import receipts
 import recommender
 import restock
+import scanmerge
 import storage
 import telegram_bot
 import vectorstore
@@ -266,11 +268,18 @@ def health():
 
 @app.post("/analyze")
 def analyze():
-    """Analyze an uploaded or captured image and return the structured inventory."""
+    """Analyze 1-4 uploaded or captured photos and return one structured inventory.
+
+    Multipart: one or more ``image`` files. JSON: ``image_base64`` (one) or
+    ``images_base64`` (a list). Optional ``deep`` flag (form field or JSON) asks the model
+    for a careful freshness inspection. Several photos are analysed in parallel and merged
+    (see :mod:`scanmerge`); if some photos fail but at least one succeeds, the merged
+    result is returned with a ``warnings`` list.
+    """
     source = _request_source()
     try:
-        raw_bytes = _extract_image_bytes()
-        result = _scan_image(raw_bytes, source)
+        images = _extract_images()
+        result = _scan_images(images, source, deep=_wants_deep())
     except ImageInputError as exc:
         return jsonify({"error": exc.message}), exc.status_code
     except VisionConfigError as exc:
@@ -299,6 +308,56 @@ def analyze():
     return jsonify(result)
 
 
+MAX_PHOTOS = 4
+_CORRECTIONS_KEY = "scan_corrections"
+
+
+def _wants_deep() -> bool:
+    raw = request.form.get("deep")
+    if raw is None and request.is_json:
+        raw = (request.get_json(silent=True) or {}).get("deep")
+    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _scan_corrections() -> dict[str, str]:
+    try:
+        value = storage.get_state(_CORRECTIONS_KEY, {})
+    except Exception:  # noqa: BLE001 — corrections are a nicety, never a blocker
+        logger.exception("Couldn't load scan corrections")
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _scan_images(images: list[bytes], source: str, *, deep: bool = False) -> dict:
+    """Prepare, analyse (in parallel), merge, correct and record 1-4 photos."""
+    prepared = [_prepare_image(raw) for raw in images]  # bad image → 400 before any API call
+    if len(prepared) == 1:
+        results = [vision_service.analyze_image(prepared[0], deep=deep)]
+        errors: list[Exception] = []
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def run(img: bytes):
+            try:
+                return vision_service.analyze_image(img, deep=deep), None
+            except vision_service.VisionServiceError as exc:
+                return None, exc
+
+        with ThreadPoolExecutor(max_workers=len(prepared)) as pool:
+            outcomes = list(pool.map(run, prepared))
+        results = [r for r, _ in outcomes if r is not None]
+        errors = [e for _, e in outcomes if e is not None]
+        if not results:
+            raise errors[0]
+    merged = scanmerge.merge_scans(results, recommender.normalize_ingredient)
+    merged, renamed = scanmerge.apply_corrections(merged, _scan_corrections())
+    meta = {"photos": len(prepared), "deep": deep, "auto_corrected": renamed}
+    if errors:
+        meta["warnings"] = [f"{len(errors)} of {len(prepared)} photos couldn't be read; "
+                            "showing what the others found."]
+    return {**_record_scan(merged, source), **meta}
+
+
 def _scan_image(raw_bytes: bytes, source: str, *, refresh_briefing: bool = True) -> dict:
     """Validate/downscale an image, scan it, and record it — shared by upload and Telegram.
 
@@ -306,6 +365,12 @@ def _scan_image(raw_bytes: bytes, source: str, *, refresh_briefing: bool = True)
     """
     prepared = _prepare_image(raw_bytes)
     result = vision_service.analyze_image(prepared)
+    result, _ = scanmerge.apply_corrections(result, _scan_corrections())
+    return _record_scan(result, source, refresh_briefing=refresh_briefing)
+
+
+def _record_scan(result: dict, source: str, *, refresh_briefing: bool = True) -> dict:
+    """Save a finished scan to history and notify open tabs / the watcher."""
 
     # Record the scan to history. This is additive and must never break the response,
     # so a storage failure is logged and the analysis is still returned to the user.
@@ -320,6 +385,75 @@ def _scan_image(raw_bytes: bytes, source: str, *, refresh_briefing: bool = True)
         if refresh_briefing:
             _refresh_briefing("scan")
     return result
+
+
+_FRESHNESS_VALUES = {"fresh", "ripe", "use_soon", "spoiled", "unknown"}
+
+
+@app.post("/api/scan/edit")
+def api_scan_edit():
+    """Save the user's corrected version of the current scan, and learn from renames.
+
+    Body: ``{"items": [{"name", "count", "freshness"?, "category"?, "original_name"?}]}``.
+    The edited list becomes the new fridge snapshot (a scan with source ``edit``). Any item
+    whose ``original_name`` differs from its new ``name`` teaches a correction that is
+    applied automatically to future scans.
+    """
+    body = request.get_json(silent=True) or {}
+    raw_items = body.get("items")
+    if not isinstance(raw_items, list) or len(raw_items) > 200:
+        return jsonify({"error": "Send the edited list of items."}), 400
+    items, pairs = [], []
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            return jsonify({"error": "Each item must be an object."}), 400
+        name = " ".join(str(raw.get("name", "")).split())[:60]
+        if not name:
+            continue
+        try:
+            count = max(1, min(99, int(raw.get("count") or 1)))
+        except (TypeError, ValueError):
+            count = 1
+        freshness = str(raw.get("freshness") or "unknown")
+        freshness = freshness if freshness in _FRESHNESS_VALUES else "unknown"
+        items.append({
+            "name": name, "count": count, "freshness": freshness,
+            "category": str(raw.get("category") or "other")[:20],
+            "freshness_confidence": "high" if raw.get("edited") else str(
+                raw.get("freshness_confidence") or "medium")[:10],
+            "notes": "edited by you" if raw.get("edited") else str(raw.get("notes") or "")[:200],
+        })
+        original = raw.get("original_name")
+        if isinstance(original, str) and original.strip() and original.strip().lower() != name.lower():
+            pairs.append((original, name))
+    try:
+        learned = scanmerge.learn_corrections(_scan_corrections(), pairs)
+        if pairs:
+            storage.set_state(_CORRECTIONS_KEY, learned)
+        storage.save_scan({"items": items, "unidentified": []}, "edit")
+    except Exception:  # noqa: BLE001 — report a clean error, never a stack trace
+        logger.exception("Failed to save edited scan")
+        return jsonify({"error": "Couldn't save your changes right now."}), 500
+    _emit_state("inventory", source="edit")
+    _refresh_briefing("scan")
+    return jsonify({"items": items, "learned": len(pairs), "corrections": len(learned)})
+
+
+@app.get("/api/scan/corrections")
+def api_scan_corrections():
+    """The name corrections learned from your edits (model name → your name)."""
+    corrections = _scan_corrections()
+    return jsonify({"corrections": corrections, "count": len(corrections)})
+
+
+@app.delete("/api/scan/corrections")
+def api_scan_corrections_clear():
+    try:
+        storage.set_state(_CORRECTIONS_KEY, {})
+    except Exception:  # noqa: BLE001
+        logger.exception("Failed to clear scan corrections")
+        return jsonify({"error": "Couldn't clear corrections right now."}), 500
+    return jsonify({"corrections": {}, "count": 0})
 
 
 @app.get("/api/current")
@@ -470,6 +604,68 @@ def api_recipe_search():
     return jsonify(
         {"query": query, "results": results, "count": len(results), "semantic": searcher.embedded}
     )
+
+
+# Measured offline (training/ + README): 5-fold cross-validated accuracy of a linear
+# probe on the shipped ingredient embeddings, 20-cuisine What's Cooking task.
+_EMBEDDING_CV = {
+    "original_protocol": 0.7684,  # same probe settings as the earlier 76.67% figure
+    "tuned_probe": 0.7864,        # probe regularisation tuned (C=30)
+    "nested_cv": None,            # filled in after the nested run
+}
+
+
+@app.post("/api/cuisine")
+def api_cuisine_guess():
+    """Guess the cuisine of an ingredient list with the trained classifier.
+
+    Body: ``{"ingredients": ["paneer", "garam masala", ...]}`` (1-40 short strings).
+    Returns the top-3 cuisines with probabilities; 400 on a bad body, 503 if the model
+    file isn't deployed.
+    """
+    body = request.get_json(silent=True) or {}
+    raw = body.get("ingredients")
+    if not isinstance(raw, list) or not raw:
+        return jsonify({"error": "Send a list of ingredients."}), 400
+    ingredients = [str(x)[:60] for x in raw[:40] if str(x).strip()]
+    if not cuisine.available():
+        return jsonify({"error": "Cuisine model isn't available."}), 503
+    guesses = cuisine.predict(ingredients, top=3)
+    best = guesses[0] if guesses else None
+    return jsonify({
+        "ingredients": ingredients,
+        "guesses": guesses,
+        "confidence": cuisine.confidence_label(best["probability"]) if best else None,
+        "model": cuisine.stats(),
+    })
+
+
+@app.get("/api/about")
+def api_about():
+    """Facts for the About page: model accuracy, data sizes, service status (no secrets)."""
+    recipes = recommender.all_recipes()
+    emb = recommender._load_embeddings() or {}
+    imported = sum(1 for r in recipes if r.get("source") == "food.com")
+    try:
+        vision_models = vision_service.configured_models()
+    except Exception:  # noqa: BLE001 — status must never break the page
+        vision_models = []
+    return jsonify({
+        "recipes": {"total": len(recipes), "curated": len(recipes) - imported, "imported": imported},
+        "embeddings": {
+            "dim": emb.get("dim"), "vocab": emb.get("vocab_size") or len(emb.get("vectors", {})),
+            "method": emb.get("method"), "cuisine_cv_accuracy": _EMBEDDING_CV,
+        },
+        "cuisine_model": cuisine.stats(),
+        "status": {
+            "db": "ok" if storage.ping() else "down",
+            "backend": storage.backend(),
+            "vision_configured": bool(os.getenv("VISION_API_KEY", "").strip()),
+            "vision_models": vision_models,
+            "agent_configured": agent.configured(),
+            "telegram": "ready" if telegram_bot.can_notify() else "off",
+        },
+    })
 
 
 @app.get("/api/recipes/<recipe_id>/similar")
@@ -1493,6 +1689,37 @@ def _request_source() -> str:
     if uploaded is not None and uploaded.filename:
         return storage.SOURCE_UPLOAD
     return storage.SOURCE_WEBCAM
+
+
+def _extract_images() -> list[bytes]:
+    """All photos in the request (1..MAX_PHOTOS), multipart or base64 JSON."""
+    files = [f for f in request.files.getlist("image") if f is not None and f.filename]
+    if files:
+        if len(files) > MAX_PHOTOS:
+            raise ImageInputError(f"Please send at most {MAX_PHOTOS} photos at once.")
+        out = []
+        for uploaded in files:
+            data = uploaded.read()
+            _check_size(data)
+            if not data:
+                raise ImageInputError("One of the uploaded files was empty.")
+            out.append(data)
+        return out
+    if request.is_json:
+        payload = request.get_json(silent=True) or {}
+        many = payload.get("images_base64")
+        if isinstance(many, list) and many:
+            if len(many) > MAX_PHOTOS:
+                raise ImageInputError(f"Please send at most {MAX_PHOTOS} photos at once.")
+            out = []
+            for value in many:
+                if not isinstance(value, str) or not value.strip():
+                    raise ImageInputError("One of the captured images was empty.")
+                data = _decode_base64_image(value)
+                _check_size(data)
+                out.append(data)
+            return out
+    return [_extract_image_bytes()]
 
 
 def _extract_image_bytes() -> bytes:

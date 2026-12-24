@@ -118,8 +118,31 @@ def _load_recipes() -> list[dict[str, Any]]:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
         _recipes_cache = [r for r in data.get("recipes", []) if r.get("ingredients")]
+        _tag_cuisines(_recipes_cache)
         logger.info("Loaded %d recipes from %s", len(_recipes_cache), path)
     return _recipes_cache
+
+
+def _tag_cuisines(recipes: list[dict[str, Any]]) -> None:
+    """Give every recipe a ``cuisine`` (+ label/confidence), once, at load time.
+
+    A source tag (the dataset's own "indian" label) wins; otherwise the trained cuisine
+    guesser (:mod:`cuisine`) decides. Recipes stay untagged if the model file is missing.
+    """
+    import cuisine  # local import: optional model, no hard dependency at import time
+
+    for recipe in recipes:
+        if recipe.get("cuisine"):
+            continue
+        hint = recipe.get("cuisine_hint")
+        if hint in cuisine.LABELS:
+            recipe["cuisine"], recipe["cuisine_label"] = hint, cuisine.LABELS[hint]
+            recipe["cuisine_confidence"] = "source"
+            continue
+        guess = cuisine.for_recipe(recipe)
+        if guess:
+            recipe["cuisine"], recipe["cuisine_label"] = guess["cuisine"], guess["label"]
+            recipe["cuisine_confidence"] = guess["confidence"]
 
 
 def _load_aliases() -> dict[str, str]:
@@ -718,6 +741,7 @@ def _score_recipes(
             "why": _why(matched, missing, uses_expiring, recipe),
             "diet": recipe.get("diet"),
             "cuisine": recipe.get("cuisine"),
+            "cuisine_label": recipe.get("cuisine_label"),
             "calories": recipe.get("calories"),
             "source": recipe.get("source", "frost"),
         })
