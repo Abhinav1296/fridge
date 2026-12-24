@@ -159,3 +159,16 @@ def test_recommendations_endpoint_includes_leftovers(client):
     data = client.get("/api/recommendations").get_json()
     assert data["leftovers"] and data["leftovers"][0]["name"] == "Leftover chole"
     assert data["leftovers"][0]["days_left"] == kitchen.DEFAULT_LEFTOVER_DAYS
+
+
+def test_plan_reports_calories_per_meal_and_average():
+    import optimizer
+    items = [{"name": n} for n in ("paneer", "onion", "tomato", "rice", "potato", "spinach",
+                                   "egg", "milk", "capsicum", "peas")]
+    plan = optimizer.plan_meals(items, [], days=3, meals_per_day=2)
+    with_kcal = [m for m in plan["plan"] if "calories" in m]
+    if not with_kcal:
+        pytest.skip("no planned dish states calories")
+    cal = plan["metrics"]["calories"]
+    assert cal["known_meals"] == len(with_kcal)
+    assert cal["total_per_serving"] == sum(m["calories"] for m in with_kcal)

@@ -261,6 +261,7 @@ def _build_candidates(
                 "title": recipe.get("title", recipe.get("id", "Recipe")),
                 "time_min": recipe.get("time_min"),
                 "tags": recipe.get("tags", []),
+                "calories": recipe.get("calories"),
                 "match": sorted(matched),        # on-hand tokens this dish consumes (1 unit each)
                 "missing": missing,               # tokens it would need bought
                 "expiring": uses_expiring,        # at-risk tokens it uses up
@@ -578,6 +579,8 @@ def _assemble(
             "uses_expiring": [recommender._prettify(t) for t in cand["expiring"]],
             "to_buy": [recommender._prettify(t) for t in cand["missing"]],
         }
+        if isinstance(cand.get("calories"), (int, float)):
+            meal["calories"] = round(cand["calories"])  # per serving, from the source recipe
         if priced:
             # ``est_cost`` is what this dish adds to the shop (its missing items); ``pantry_value``
             # is the worth of what it uses from the fridge — the money the plan saves by cooking it.
@@ -616,6 +619,13 @@ def _assemble(
         if budget_cap is not None:
             result_metrics["budget"] = round(float(budget_cap), 2)
             result_metrics["within_budget"] = shopping_cost <= budget_cap + 1e-6
+    kcal = [m["calories"] for m in plan if "calories" in m]
+    if kcal:
+        # Per-serving calories of the planned dishes that state them (imported recipes).
+        result_metrics["calories"] = {
+            "known_meals": len(kcal), "total_per_serving": sum(kcal),
+            "average_per_meal": round(sum(kcal) / len(kcal)),
+        }
     nutrition_summary = _nutrition_summary(chosen, candidates, nutrition)
     if nutrition_summary:
         result_metrics["nutrition"] = nutrition_summary

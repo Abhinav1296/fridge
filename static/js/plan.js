@@ -107,6 +107,14 @@ function renderPlan(data) {
       )
     );
   }
+  if (metrics.calories && Number.isFinite(metrics.calories.average_per_meal)) {
+    els.planMetrics.appendChild(
+      buildStat(
+        `~${metrics.calories.average_per_meal} kcal`,
+        `Avg per meal (${metrics.calories.known_meals} of ${plan.length} known)`
+      )
+    );
+  }
   if (Number.isFinite(metrics.distinct_ingredients_used)) {
     els.planMetrics.appendChild(
       buildStat(String(metrics.distinct_ingredients_used), "Ingredients used")
@@ -240,6 +248,13 @@ function buildPlanMealCard(meal, currency) {
     time.className = "recipe-time muted small";
     time.textContent = `⏱ ${meal.time_min} min`;
     meta.appendChild(time);
+  }
+  if (Number.isFinite(meal.calories)) {
+    const kcal = document.createElement("span");
+    kcal.className = "recipe-time muted small";
+    kcal.textContent = `${meal.calories} kcal`;
+    kcal.title = "Per serving, from the source recipe";
+    meta.appendChild(kcal);
   }
   // Per-meal top-up cost (0 when everything is already on hand).
   if (Number.isFinite(meal.est_cost)) {

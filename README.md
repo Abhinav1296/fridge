@@ -5,7 +5,9 @@ upload**, **phone/webcam** — and it returns a structured inventory with **per-
 freshness**, powered by a vision-language model. On top of that, **Chef** (a tool-using
 AI agent) plans your meals, keeps a shopping list, warns you before food spoils, and only
 changes your fridge after you confirm. Recipe matching runs on an **ingredient-embedding
-model the project trains itself** (3-way ensemble, 76.67% cuisine accuracy).
+model the project trains itself** (3-way ensemble, 78.6% cuisine accuracy in nested
+cross-validation) and a trained **cuisine guesser** (79.2% exact / 93.3% top-3), over
+1,285 recipes (39 hand-written + 1,246 imported, mostly Indian).
 
 **Status: feature-complete (v1.0, December 2026).** See [Project status](#project-status)
 for what's done and the ideas left for the future.
@@ -401,10 +403,11 @@ Matching *"what's in the fridge"* to *"what I can cook"* is more than string equ
 `curd` and `yogurt` are the same thing, and a fridge of `onion` + `tomato` + `ginger`
 is *semantically* close to a curry even before an exact match. To capture that, each
 ingredient is represented by a learned **embedding** — a dense vector. The shipped model
-is a **3-way ensemble** (word2vec ⊕ FastText ⊕ PPMI-SVD, 900 dimensions, 2,478
-ingredients) trained on ~2.5 million public recipes (RecipeNLG + Food.com + What's
-Cooking). It scores **76.67%** on 20-cuisine classification (5-fold CV), within about one
-point of the ceiling for this kind of model, and an input-cleaning layer means **0%** of
+is a **3-way ensemble** (word2vec ⊕ FastText ⊕ PPMI-SVD, 900 dimensions, 2,511
+ingredients incl. separate dals, hing, ajwain, jaggery) trained on ~2.5 million public
+recipes (RecipeNLG + Food.com + What's Cooking). It scores **78.6%** on 20-cuisine
+classification (5-fold nested CV, probe regularisation chosen inside each fold; 76.8%
+with the earlier fixed probe settings, up from 76.67%), and an input-cleaning layer means **0%** of
 ingredient names go unrecognised. The full training pipeline and results are in
 [`training/README.md`](training/README.md). A recipe's final rank blends three signals:
 
