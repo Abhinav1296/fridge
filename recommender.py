@@ -126,7 +126,8 @@ def _load_recipes() -> list[dict[str, Any]]:
 def _tag_cuisines(recipes: list[dict[str, Any]]) -> None:
     """Give every recipe a ``cuisine`` (+ label/confidence), once, at load time.
 
-    A source tag (the dataset's own "indian" label) wins; otherwise the trained cuisine
+    A source tag (the dataset's own "indian" label, or a hand-set label on the curated
+    recipes) wins; ``"none"`` leaves a recipe unlabelled; otherwise the trained cuisine
     guesser (:mod:`cuisine`) decides. Recipes stay untagged if the model file is missing.
     """
     import cuisine  # local import: optional model, no hard dependency at import time
@@ -135,6 +136,8 @@ def _tag_cuisines(recipes: list[dict[str, Any]]) -> None:
         if recipe.get("cuisine"):
             continue
         hint = recipe.get("cuisine_hint")
+        if hint == "none":  # an everyday dish with no single cuisine: don't guess one
+            continue
         if hint in cuisine.LABELS:
             recipe["cuisine"], recipe["cuisine_label"] = hint, cuisine.LABELS[hint]
             recipe["cuisine_confidence"] = "source"
