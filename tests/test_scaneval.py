@@ -19,6 +19,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ("paneer block", "paneer"),
     ("loaf of bread", "bread"),
     ("panner", "paneer"),              # typo snapping still works
+    ("tomatoe paste", "tomato_paste"), # a misspelt first word is not a brand to drop
+    ("chedar cheese", "cheddar_cheese"),
+    ("cherry tomatos", "cherry_tomatoes"),
+    ("meat loaf", "meatloaf"),
     ("chicken drumstick", "chicken"),  # an ingredient word is never dropped
     ("Mixed Fruit Jam", "jam"),        # packaged names the scan test turned up
     ("Amul Masti", "yogurt"),
