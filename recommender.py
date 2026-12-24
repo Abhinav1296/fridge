@@ -56,12 +56,24 @@ def _data_path(env_var: str, filename: str) -> str:
 
 # Pantry staples assumed to be on hand: they are ignored for recipe matching and never
 # appear as "missing" or in the shopping list, because nobody wants "buy salt" as advice.
-PANTRY = frozenset({
+_PANTRY_WORDS = (
     "salt", "oil", "water", "sugar", "ghee", "vinegar", "soy sauce",
     "turmeric", "chili powder", "red chili powder", "cumin", "mustard seed",
     "garam masala", "black pepper", "pepper", "coriander powder", "curry leaves",
     "bay leaf", "asafoetida", "baking soda", "spices",
-})
+    "hing", "ajwain", "jaggery", "cumin seeds", "mustard seeds", "cardamom", "cloves",
+    "cinnamon", "fenugreek seeds", "kasuri methi", "amchur", "chaat masala", "black salt",
+)
+# Canonical tokens use underscores ("garam_masala"), so both spellings are included —
+# before this, multi-word staples like "garam masala" slipped through as fridge items.
+PANTRY = frozenset(_PANTRY_WORDS) | frozenset(w.replace(" ", "_") for w in _PANTRY_WORDS)
+
+# Specific ingredients that also satisfy a recipe asking for the generic one: a fridge
+# with toor dal can cook any recipe that just says "lentil" (but not the reverse).
+GENERIC_PARENT = {
+    "toor_dal": "lentil", "moong_dal": "lentil", "masoor_dal": "lentil",
+    "urad_dal": "lentil", "chana_dal": "lentil",
+}
 
 # Default window (days) within which a dated perishable is treated as "use soon".
 DEFAULT_USE_SOON_DAYS = 3
@@ -75,6 +87,9 @@ _FRESHNESS_SPOILED = "spoiled"
 _W_COVERAGE = 0.55
 _W_URGENCY = 0.30
 _W_EMBED = 0.15
+_W_SUBSTANCE = 0.03      # per on-hand ingredient a dish uses...
+_W_SUBSTANCE_CAP = 0.15  # ...capped, so it only breaks ties between "complete" dishes
+_CURATED_PRIOR = 0.02
 
 
 # --- Lazily-loaded, cached data ---------------------------------------------
@@ -91,6 +106,7 @@ def reset_cache() -> None:
     global _recipes_cache, _aliases_cache, _embeddings_cache
     global _KNOWN_TOKENS_CACHE, _RESOLVABLE_CACHE, _FUZZY_INDEX_CACHE
     _recipes_cache = _aliases_cache = _embeddings_cache = None
+    _RECIPE_VEC_CACHE.clear()
     # Derived normalization caches depend on the above, so drop them together.
     _KNOWN_TOKENS_CACHE = _RESOLVABLE_CACHE = _FUZZY_INDEX_CACHE = None
 
@@ -102,8 +118,31 @@ def _load_recipes() -> list[dict[str, Any]]:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
         _recipes_cache = [r for r in data.get("recipes", []) if r.get("ingredients")]
+        _tag_cuisines(_recipes_cache)
         logger.info("Loaded %d recipes from %s", len(_recipes_cache), path)
     return _recipes_cache
+
+
+def _tag_cuisines(recipes: list[dict[str, Any]]) -> None:
+    """Give every recipe a ``cuisine`` (+ label/confidence), once, at load time.
+
+    A source tag (the dataset's own "indian" label) wins; otherwise the trained cuisine
+    guesser (:mod:`cuisine`) decides. Recipes stay untagged if the model file is missing.
+    """
+    import cuisine  # local import: optional model, no hard dependency at import time
+
+    for recipe in recipes:
+        if recipe.get("cuisine"):
+            continue
+        hint = recipe.get("cuisine_hint")
+        if hint in cuisine.LABELS:
+            recipe["cuisine"], recipe["cuisine_label"] = hint, cuisine.LABELS[hint]
+            recipe["cuisine_confidence"] = "source"
+            continue
+        guess = cuisine.for_recipe(recipe)
+        if guess:
+            recipe["cuisine"], recipe["cuisine_label"] = guess["cuisine"], guess["label"]
+            recipe["cuisine_confidence"] = guess["confidence"]
 
 
 def _load_aliases() -> dict[str, str]:
@@ -595,6 +634,13 @@ def _build_inventory_state(
     # disposal, drop it from the cookable/urgent sets no matter which loop added it.
     have -= blocked
     urgent -= blocked
+    # A specific dal also counts as the generic "lentil" a recipe may ask for.
+    for token in list(have):
+        parent = GENERIC_PARENT.get(token)
+        if parent and parent not in blocked:
+            have.add(parent)
+            if token in urgent:
+                urgent.add(parent)
 
     # Order the panel: overdue/spoiled first, then soonest by days-left.
     severity_rank = {"overdue": 0, "spoiled": 1, "soon": 2}
@@ -665,15 +711,20 @@ def _score_recipes(
         if coverage < 0.4 and not uses_expiring:
             continue
 
-        recipe_vec = _mean_vector(req, vectors, dim) if vectors else None
+        recipe_vec = _recipe_vector(recipe, req, vectors, dim) if vectors else None
         # Map cosine (-1..1) to (0..1) so it contributes as a gentle positive signal.
         embed_score = (_cosine(fridge_vec, recipe_vec) + 1.0) / 2.0 if fridge_vec else 0.0
         urgency_score = min(1.0, 0.6 * len(uses_expiring))
 
         base = _W_COVERAGE * coverage + _W_URGENCY * urgency_score + _W_EMBED * embed_score
         can_make = not missing
-        # Cookable-now and expiry-using recipes float to the top.
+        # Cookable-now and expiry-using recipes float to the top. With 1,000+ recipes,
+        # many two-ingredient dishes are trivially "complete", so dishes that use *more*
+        # of what you have get a small bonus, and the hand-checked recipes a tiny prior.
         rank = base + (0.5 if can_make else 0.0) + min(0.5, 0.25 * len(uses_expiring))
+        rank += min(_W_SUBSTANCE_CAP, _W_SUBSTANCE * len(matched))
+        if recipe.get("source", "frost") == "frost":
+            rank += _CURATED_PRIOR
 
         scored.append({
             "id": recipe.get("id"),
@@ -687,10 +738,56 @@ def _score_recipes(
             "coverage": round(coverage, 3),
             "can_make": can_make,
             "score": round(rank, 4),
+            "why": _why(matched, missing, uses_expiring, recipe),
+            "diet": recipe.get("diet"),
+            "cuisine": recipe.get("cuisine"),
+            "cuisine_label": recipe.get("cuisine_label"),
+            "calories": recipe.get("calories"),
+            "source": recipe.get("source", "frost"),
         })
 
     scored.sort(key=lambda r: r["score"], reverse=True)
     return scored
+
+
+_RECIPE_VEC_CACHE: dict[str, list[float] | None] = {}
+
+
+def _recipe_vector(
+    recipe: Mapping[str, Any], req: list[str], vectors: dict[str, list[float]], dim: int
+) -> list[float] | None:
+    """Mean ingredient vector of a recipe, cached by id (recipes are static data)."""
+    key = str(recipe.get("id") or recipe.get("title"))
+    if key not in _RECIPE_VEC_CACHE:
+        _RECIPE_VEC_CACHE[key] = _mean_vector(req, vectors, dim)
+    return _RECIPE_VEC_CACHE[key]
+
+
+def _why(
+    matched: list[str], missing: list[str], expiring: list[str], recipe: Mapping[str, Any]
+) -> str:
+    """One plain sentence explaining why this recipe is suggested."""
+    parts: list[str] = []
+    if expiring:
+        parts.append(f"uses your {_phrase([_prettify(t).lower() for t in expiring])} before "
+                     f"{'they turn' if len(expiring) > 1 or expiring[0].endswith('s') else 'it turns'}")
+    if not missing:
+        parts.append("you have everything")
+    elif len(missing) == 1:
+        parts.append(f"only {_prettify(missing[0]).lower()} missing")
+    else:
+        parts.append(f"{len(matched)} of {len(matched) + len(missing)} ingredients on hand")
+    calories = recipe.get("calories")
+    if isinstance(calories, (int, float)) and calories and calories <= 300:
+        parts.append("light")
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:] + "." if text else ""
+
+
+def _phrase(words: list[str]) -> str:
+    if len(words) <= 1:
+        return "".join(words)
+    return ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _top_recipes(scored: list[dict[str, Any]], max_recipes: int) -> list[dict[str, Any]]:

@@ -1,0 +1,5 @@
+{
+  "_comment": "Shown in the app's About dialog. Add each member as {\"name\": \"...\", \"role\": \"...\"}. Leave the list empty to hide the Team section.",
+  "project": "Frost: a smart-fridge assistant (capstone project)",
+  "members": []
+}

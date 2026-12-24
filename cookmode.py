@@ -26,6 +26,7 @@ autonomous agent can call :func:`build_cook_session` directly.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -732,6 +733,41 @@ def _classify(recipe: dict[str, Any]) -> tuple[str, Any]:
     return "generic", _steps_generic
 
 
+# --- Steps from a real recipe ------------------------------------------------
+
+_DURATION = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:-|to)?\s*(\d+(?:\.\d+)?)?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b",
+    re.IGNORECASE,
+)
+
+
+def _seconds_in(text: str) -> int:
+    """Timer length for a step: the first duration mentioned ("simmer 10-15 minutes" → 15 min)."""
+    match = _DURATION.search(text)
+    if not match:
+        return 0
+    value = float(match.group(2) or match.group(1))
+    unit = match.group(3).lower()
+    if unit.startswith("h"):
+        seconds = value * 3600
+    elif unit.startswith("m"):
+        seconds = value * 60
+    else:
+        seconds = value
+    return int(min(seconds, 4 * 3600))
+
+
+def _steps_from_text(lines: Sequence[str], ings: Sequence[str]) -> list[dict[str, Any]]:
+    """Turn a recipe's written steps into Cook Mode steps, tagging the ingredients each uses."""
+    steps: list[dict[str, Any]] = []
+    for i, text in enumerate(lines, start=1):
+        lower = text.lower()
+        uses = [t for t in ings if any(w in lower for w in _name(t).lower().split()[:1])]
+        title = f"Step {i}"
+        steps.append(_step(title, text, uses, _seconds_in(text)))
+    return steps
+
+
 # --- Substitutions -----------------------------------------------------------
 
 
@@ -798,8 +834,12 @@ def build_cook_session(
     own = set(ings)
     candidates = _corpus_tokens()
 
-    method, builder = _classify(recipe)
-    steps = builder(ings, minutes)
+    real_steps = [str(x).strip() for x in recipe.get("steps", []) if str(x).strip()]
+    if real_steps:
+        method, steps = "original", _steps_from_text(real_steps, ings)
+    else:
+        method, builder = _classify(recipe)
+        steps = builder(ings, minutes)
     for i, step in enumerate(steps, start=1):
         step["n"] = i
 
@@ -842,8 +882,14 @@ def build_cook_session(
         "tags": list(recipe.get("tags", [])),
         "method": method,
         "servings": servings,
-        "note": "Steps are auto-generated from the recipe's ingredients and type — a helpful "
-                "guide, not a fixed recipe. Adjust to taste.",
+        "note": ("Steps from the original recipe (Food.com dataset). Pantry staples like "
+                 "salt, oil and spices are assumed on hand." if real_steps else
+                 "Steps are auto-generated from the recipe's ingredients and type — a helpful "
+                 "guide, not a fixed recipe. Adjust to taste."),
+        "pantry": [_name(t) for t in recipe.get("pantry", [])],
+        "ingredient_lines": list(recipe.get("ingredient_lines", [])),
+        "calories": recipe.get("calories"),
+        "nutrition": recipe.get("nutrition"),
         "ingredients": ingredients,
         "have_count": have_count,
         "missing_count": len(ingredients) - have_count,

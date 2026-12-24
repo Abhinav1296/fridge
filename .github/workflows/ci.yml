@@ -40,5 +40,12 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
 
-      - name: Test (pytest)
-        run: pytest
+      - name: Test (pytest + coverage)
+        run: pytest --cov --cov-report=term-missing:skip-covered --cov-fail-under=80
+
+      - name: Dependency audit (pip-audit)
+        if: matrix.python-version == '3.13'
+        continue-on-error: true  # report only: a new upstream CVE shouldn't block a merge
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt

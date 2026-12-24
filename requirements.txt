@@ -1,7 +1,7 @@
 Flask>=3.0,<4.0
 requests>=2.31,<3.0
 python-dotenv>=1.0,<2.0
-Pillow>=10.0,<12.0
+Pillow>=13.0,<14.0  # 13.0 fixes the CVEs pip-audit reports for 11.x
 libsql-client>=0.3,<0.4  # SQLite-compatible client; talks to a local file in dev and to Turso in the cloud
 gunicorn>=21.0,<24.0     # WSGI server for self-hosting; unused by Vercel
 flask-socketio>=5.3,<6.0 # real-time push of inventory/analytics updates to open tabs (Socket.IO)

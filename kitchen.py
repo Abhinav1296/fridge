@@ -160,6 +160,7 @@ def cook_meal(entries: Sequence[Mapping[str, Any]], *, title: str = "") -> dict[
     # Cooking a meal also clears the tracked perishables it used up, so the at-risk list and
     # future plans stop nagging about an ingredient that's now eaten.
     cleared = _clear_tracked(consumed_qty)
+    log_meal(title)
 
     return {
         "cooked": True,
@@ -169,6 +170,61 @@ def cook_meal(entries: Sequence[Mapping[str, Any]], *, title: str = "") -> dict[
         "cleared_perishables": cleared,
         "scopes": ["inventory", "analytics", "perishables"],
     }
+
+
+# --- Meal log ---------------------------------------------------------------------
+# A durable list of what was cooked when (the consumption ledger is reset by every scan, so
+# it can't answer "what did we eat this week?"). Kept small in app_state.
+MEAL_LOG_KEY = "meal_log"
+MAX_MEAL_LOG = 60
+RECENT_MEAL_DAYS = 3
+
+
+def log_meal(title: str, *, now: datetime | None = None) -> None:
+    """Append one cooked meal (best-effort: a log failure never undoes the cooking)."""
+    title = str(title or "").strip()[:120]
+    if not title:
+        return
+    recipe = next((r for r in recommender.all_recipes()
+                   if str(r.get("title", "")).lower() == title.lower()), None)
+    entry = {
+        "title": title,
+        "recipe_id": recipe.get("id") if recipe else None,
+        "calories": recipe.get("calories") if recipe else None,
+        "at": (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    try:
+        log = storage.get_state(MEAL_LOG_KEY, [])
+        log = (log if isinstance(log, list) else []) + [entry]
+        storage.set_state(MEAL_LOG_KEY, log[-MAX_MEAL_LOG:])
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't write the meal log")
+
+
+def meal_log() -> list[dict[str, Any]]:
+    """Cooked meals, newest first."""
+    try:
+        log = storage.get_state(MEAL_LOG_KEY, [])
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't read the meal log")
+        return []
+    return list(reversed(log)) if isinstance(log, list) else []
+
+
+def recently_cooked(days: int = RECENT_MEAL_DAYS, *, now: datetime | None = None) -> set[str]:
+    """Lower-cased titles and recipe ids cooked in the last ``days`` days."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    out: set[str] = set()
+    for entry in meal_log():
+        try:
+            when = datetime.strptime(str(entry.get("at")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        if when >= cutoff:
+            out.add(str(entry.get("title", "")).lower())
+            if entry.get("recipe_id"):
+                out.add(str(entry["recipe_id"]).lower())
+    return out
 
 
 def discard_items(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

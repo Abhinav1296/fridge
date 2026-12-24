@@ -34,6 +34,27 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 # Semantic similarity leads; lexical overlap on title/tags is a supporting signal.
 _W_VECTOR = 0.65
 _W_LEXICAL = 0.35
+# With a large imported corpus, these keep searches on target: a word in the *title*
+# counts more than one in tags/ingredients, a recipe that actually contains the queried
+# ingredients beats one that is merely "near" them, and the hand-checked recipes get a
+# small quality prior over bulk imports.
+_TITLE_WEIGHT = 1.0
+_OTHER_WEIGHT = 0.6
+_W_INGREDIENTS = 0.25
+_CURATED_PRIOR = 0.04
+
+
+def _stems(words: set[str]) -> set[str]:
+    """Light stemming so 'creamy'~'cream', 'curries'~'curry', 'eggs'~'egg'."""
+    out = set(words)
+    for w in words:
+        if len(w) > 4 and w.endswith("ies"):
+            out.add(w[:-3] + "y")
+        if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            out.add(w[:-1])
+        if len(w) > 4 and w.endswith("y"):
+            out.add(w[:-1])
+    return out
 
 
 def _unit(vector: Sequence[float]) -> list[float]:
@@ -124,6 +145,7 @@ class RecipeSearcher:
         self._by_id: dict[str, dict[str, Any]] = {}
         self._ingredients: dict[str, list[str]] = {}
         self._doc_words: dict[str, set[str]] = {}
+        self._title_words: dict[str, set[str]] = {}
         self._vocab: set[str] = set()
 
         for recipe in recipes:
@@ -151,7 +173,8 @@ class RecipeSearcher:
                 words.update(_WORD_RE.findall(str(tag).lower()))
             for token in ingredients:
                 words.update(_WORD_RE.findall(token))
-            self._doc_words[rid] = words
+            self._doc_words[rid] = _stems(words)
+            self._title_words[rid] = _stems(set(_WORD_RE.findall(str(recipe.get("title", "")).lower())))
 
     def __len__(self) -> int:
         return len(self._by_id)
@@ -191,6 +214,8 @@ class RecipeSearcher:
             "title": recipe.get("title") or rid,
             "tags": list(recipe.get("tags", [])),
             "time_min": recipe.get("time_min"),
+            "cuisine_label": recipe.get("cuisine_label"),
+            "calories": recipe.get("calories"),
             "ingredients": [self._prettify(tok) for tok in self._ingredients[rid]],
             "score": round(score, 4),
             "similarity": round(similarity, 3),
@@ -213,7 +238,8 @@ class RecipeSearcher:
             return []
 
         tokens = self._query_tokens(query)
-        query_words = set(_WORD_RE.findall(query.lower()))
+        raw_words = set(_WORD_RE.findall(query.lower()))
+        query_words = raw_words
         query_vec = self._embed(tokens) if tokens else None
 
         vec_score: dict[str, float] = {}
@@ -224,12 +250,23 @@ class RecipeSearcher:
         results: list[dict[str, Any]] = []
         for rid in self._by_id:
             vec = vec_score.get(rid, 0.0)
-            overlap = query_words & self._doc_words[rid]
-            lex = len(overlap) / len(query_words) if query_words else 0.0
+            doc, title = self._doc_words[rid], self._title_words[rid]
+            overlap = {w for w in query_words if _stems({w}) & doc}
+            lex = 0.0
+            for w in query_words:
+                if _stems({w}) & title:
+                    lex += _TITLE_WEIGHT
+                elif w in overlap:
+                    lex += _OTHER_WEIGHT
+            lex = lex / len(query_words) if query_words else 0.0
             combined = (_W_VECTOR * vec + _W_LEXICAL * lex) if query_vec else lex
             if combined <= 0.0:
                 continue
             matched = [tok for tok in tokens if tok in self._ingredients[rid]]
+            if tokens:
+                combined += _W_INGREDIENTS * len(matched) / len(tokens)
+            if self._by_id[rid].get("source", "frost") == "frost":
+                combined += _CURATED_PRIOR
             terms = sorted(overlap - set(_WORD_RE.findall(" ".join(tokens))))
             results.append(
                 self._card(rid, score=combined, similarity=vec, matched=matched, terms=terms)

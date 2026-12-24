@@ -125,15 +125,35 @@ _USER_PROMPT = (
 )
 
 
+# Appended in "deep freshness" mode: same single call, but the model is told to inspect
+# each perishable closely and justify its call, which catches early spoilage it would
+# otherwise wave through as "fresh".
+_DEEP_PROMPT = (
+    "\n\nDEEP FRESHNESS CHECK (the user asked for a careful inspection):\n"
+    "- Examine every fruit, vegetable, herb, dairy item and leftover one at a time, "
+    "zooming in mentally on its surface.\n"
+    "- Look specifically for: mould spots (white, green, black, fuzzy), dark or soft "
+    "patches, wrinkled or shrivelled skin, wilting or yellowing leaves, slimy sheen, "
+    "leaking liquid, split skin, sprouting, discoloured edges, bloated packs.\n"
+    "- In 'notes' write the specific visual evidence for the freshness you chose "
+    "(e.g. 'brown soft patch near stem', 'leaves limp and yellowing', 'no visible "
+    "defects'). Keep it under 15 words.\n"
+    "- When early signs are present, prefer use_soon over fresh. Only use 'fresh' when "
+    "you see no defects at all."
+)
+
+
 # --- Public API -------------------------------------------------------------
 
 
-def analyze_image(image_bytes: bytes) -> dict[str, Any]:
+def analyze_image(image_bytes: bytes, *, deep: bool = False) -> dict[str, Any]:
     """Analyze fridge/box contents in ``image_bytes`` and return a normalized inventory.
 
     Args:
         image_bytes: Raw image data (JPEG/PNG/etc.). Callers are expected to have
             already validated size and downscaled if appropriate.
+        deep: Ask for a careful, evidence-backed freshness inspection (see
+            ``_DEEP_PROMPT``). Same number of calls; a slightly longer answer.
 
     Returns:
         A dict of the form ``{"items": [...], "unidentified": [...]}`` with every
@@ -176,7 +196,7 @@ def analyze_image(image_bytes: bytes) -> dict[str, Any]:
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": _USER_PROMPT},
+                        {"type": "text", "text": _USER_PROMPT + (_DEEP_PROMPT if deep else "")},
                         {"type": "image_url", "image_url": {"url": data_url}},
                     ],
                 },
@@ -285,6 +305,16 @@ def _load_attempts() -> list[_Attempt]:
         attempts.append(_Attempt(api_key=key, base_url=base, model=model))
 
     return attempts
+
+
+def configured_models() -> list[dict[str, str]]:
+    """Public, secret-free view of the fallback chain: provider host + model per slot."""
+    from urllib.parse import urlparse
+
+    return [
+        {"provider": urlparse(a.base_url).hostname or "?", "model": a.model}
+        for a in _load_attempts()
+    ]
 
 
 def _detect_mime(image_bytes: bytes) -> str:

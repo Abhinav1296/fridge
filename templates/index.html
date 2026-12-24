@@ -79,6 +79,7 @@
           <span class="live-dot" aria-hidden="true"></span>
           <span id="live-label" class="live-label">Connecting…</span>
         </span>
+        <button id="about-open" class="theme-toggle about-btn" type="button" aria-label="About Frost: how it works, accuracy and status" title="About Frost">i</button>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch between light and dark" title="Toggle dark mode">
           <svg class="ic ic-sun" aria-hidden="true"><use href="#ic-sun"/></svg>
           <svg class="ic ic-moon" aria-hidden="true"><use href="#ic-moon"/></svg>
@@ -141,6 +142,17 @@
           <div id="briefing-actions" class="action-list"></div>
         </section>
         <p id="briefing-error" class="error-banner" role="alert" hidden></p>
+
+        <!-- Expiry calendar: what to eat on which day -->
+        <section id="expiry-cal" class="expiry-cal glass card-pad" aria-labelledby="expiry-title" hidden>
+          <div class="expiry-head">
+            <h2 id="expiry-title" class="section-title">Eat-by calendar</h2>
+            <span id="expiry-later" class="muted small"></span>
+          </div>
+          <p id="expiry-overdue" class="expiry-overdue" hidden></p>
+          <ol id="expiry-days" class="expiry-days"></ol>
+          <p class="muted small expiry-note">Days marked <span class="est-dot" aria-hidden="true">~</span> are estimates from typical fridge life and what the scan saw.</p>
+        </section>
 
         <div id="fridge-loading" class="loading" role="status" aria-live="polite" hidden>
           <span class="spinner" aria-hidden="true"></span>
@@ -211,10 +223,18 @@
             <div id="use-soon-list" class="use-soon-list"></div>
           </div>
 
+          <div id="leftovers-section" class="suggest-section leftovers-first" hidden>
+            <h3 class="section-title">Eat these first</h3>
+            <p class="muted small">Leftovers in your fridge. Finishing them beats cooking something new.</p>
+            <div id="leftovers-list" class="use-soon-list"></div>
+          </div>
+
           <div id="recipes-section" class="suggest-section">
             <h3 class="section-title">Cook now <span id="recipes-count" class="count-pill"></span></h3>
             <p id="recipes-empty" class="muted" hidden>Scan your fridge (or add some use-by items) to get recipe ideas.</p>
+            <div id="cuisine-filter" class="cuisine-filter" role="group" aria-label="Filter by cuisine" hidden></div>
             <div id="recipes-list" class="recipes-list"></div>
+            <p id="meal-week" class="muted small meal-week" hidden></p>
           </div>
 
           <div id="shopping-section" class="suggest-section" hidden>
@@ -249,10 +269,10 @@
               <span class="dropzone-icon" aria-hidden="true">
                 <svg class="ic" aria-hidden="true"><use href="#ic-scan"/></svg>
               </span>
-              <p><strong>Drag &amp; drop</strong> an image here</p>
-              <p class="muted">or click to choose a file</p>
+              <p><strong>Drag &amp; drop</strong> photos here</p>
+              <p class="muted">or click to choose — up to 4 (door, shelves, crisper)</p>
             </div>
-            <input id="file-input" type="file" accept="image/*" hidden />
+            <input id="file-input" type="file" accept="image/*" multiple hidden />
           </div>
         </div>
 
@@ -272,31 +292,55 @@
         <!-- Capture flow (shared): preview, loading, error, results -->
         <div id="capture-extras" class="contents">
           <section id="preview-section" class="panel glass card-pad" aria-label="Preview" hidden>
-            <h2 class="section-title">Preview</h2>
+            <h2 class="section-title">Preview <span id="photo-count" class="count-pill"></span></h2>
             <div class="preview-row">
-              <img id="preview" class="preview-img" alt="Selected image preview" />
+              <div id="preview-strip" class="preview-strip" aria-label="Selected photos"></div>
               <div class="preview-actions">
                 <button id="analyze" class="btn btn-primary" type="button">Analyze image</button>
+                <button id="add-photo" class="btn btn-secondary" type="button">+ Add another photo</button>
+                <label class="deep-toggle">
+                  <input id="deep-check" type="checkbox" />
+                  <span><strong>Deep freshness check</strong><br>
+                  <span class="muted small">Asks the model to inspect each item closely and say what it saw. A little slower.</span></span>
+                </label>
                 <button id="clear" class="btn btn-ghost" type="button">Clear</button>
               </div>
             </div>
           </section>
 
-          <div id="loading" class="loading" role="status" aria-live="polite" hidden>
+          <div id="loading" class="loading loading-steps" role="status" aria-live="polite" hidden>
             <span class="spinner" aria-hidden="true"></span>
-            <span>Analyzing image…</span>
+            <ol id="scan-steps" class="scan-steps">
+              <li data-step="prepare">Preparing your photo</li>
+              <li data-step="send">Sending it to the vision model</li>
+              <li data-step="read">Reading items and freshness</li>
+              <li data-step="match">Matching names to ingredients</li>
+              <li data-step="save">Saving to your fridge</li>
+            </ol>
           </div>
 
           <div id="error" class="error-banner" role="alert" hidden></div>
 
           <section id="results-section" class="results" aria-label="Inventory results" hidden>
-            <h2 class="section-title">Inventory <span id="item-count" class="count-pill"></span></h2>
+            <div class="results-head">
+              <h2 class="section-title">Inventory <span id="item-count" class="count-pill"></span></h2>
+              <div class="results-actions">
+                <button id="edit-scan" class="btn btn-secondary btn-sm" type="button">Edit list</button>
+                <button id="save-edit" class="btn btn-primary btn-sm" type="button" hidden>Save changes</button>
+                <button id="cancel-edit" class="btn btn-ghost btn-sm" type="button" hidden>Cancel</button>
+              </div>
+            </div>
+            <p id="scan-meta" class="scan-meta muted small" hidden></p>
+            <p id="edit-hint" class="muted small" hidden>Fix names, counts or freshness. If you rename something, Frost remembers it and fixes it automatically on future scans.</p>
             <div id="cards" class="cards"></div>
+            <div id="edit-list" class="edit-list" hidden></div>
+            <button id="edit-add" class="btn btn-ghost btn-sm" type="button" hidden>+ Add an item</button>
+            <div id="chef-after-scan" class="chef-after-scan" role="status" aria-live="polite" hidden></div>
             <p id="no-items" class="muted" hidden>No food items were detected in this image.</p>
 
             <div id="unidentified-section" hidden>
               <h2 class="section-title">Needs your input</h2>
-              <p class="muted small">These items couldn't be identified from the photo. Later phases will let you resolve them — for now they're shown for reference.</p>
+              <p class="muted small">These couldn't be identified from the photo. If you know what they are, press <strong>Edit list</strong> and add them.</p>
               <div id="unidentified-cards" class="cards"></div>
             </div>
           </section>
@@ -435,6 +479,11 @@
           </form>
           <p id="shop-msg" class="muted small" role="status" hidden></p>
           <ul id="shop-list" class="shop-list"></ul>
+          <div id="shop-share" class="shop-share" hidden>
+            <a id="shop-whatsapp" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+            <button id="shop-copy" class="btn btn-ghost btn-sm" type="button">Copy list</button>
+            <span id="shop-share-msg" class="muted small" role="status"></span>
+          </div>
           <p id="shop-empty" class="muted small">Your list is empty. Chef adds things here when a recipe needs them.</p>
         </section>
       </section>
@@ -689,6 +738,77 @@
       <button class="sheet-item" type="button" data-dest="cart"><svg class="ic" aria-hidden="true"><use href="#ic-cart"/></svg><span>Cart</span></button>
       <button class="sheet-item" type="button" data-dest="plan"><svg class="ic" aria-hidden="true"><use href="#ic-plan"/></svg><span>Plan</span></button>
       <button class="sheet-item" type="button" data-dest="insights"><svg class="ic" aria-hidden="true"><use href="#ic-insights"/></svg><span>Insights</span></button>
+      <button id="sheet-about" class="sheet-item" type="button"><span class="sheet-about-i" aria-hidden="true">i</span><span>About</span></button>
+    </div>
+  </div>
+
+  <!-- ===== About: how it works, accuracy, architecture, live status ===== -->
+  <dialog id="about-dialog" class="about-dialog glass" aria-labelledby="about-title">
+    <header class="about-head">
+      <h2 id="about-title">About Frost</h2>
+      <button id="about-close" class="icon-btn" type="button" aria-label="Close About">
+        <svg class="ic" aria-hidden="true"><use href="#ic-close"/></svg>
+      </button>
+    </header>
+    <div class="about-body">
+      <p class="about-lede">Frost looks at a photo of your fridge, works out what's inside and how fresh it is, and helps you cook it before it goes off.</p>
+
+      <section aria-labelledby="about-how">
+        <h3 id="about-how">How it works</h3>
+        <ol class="about-flow">
+          <li><strong>Scan.</strong> Up to 4 photos go to a vision model (with automatic fallbacks if one is busy). It lists each item, a count and a freshness call.</li>
+          <li><strong>Understand.</strong> Names are matched to ingredients (English, Hindi and brand names, plus fixes you've taught it).</li>
+          <li><strong>Suggest.</strong> Our own trained model ranks <span data-about="recipes">1,000+</span> recipes by what you have, what's expiring and how well the ingredients go together.</li>
+          <li><strong>Act.</strong> Chef (the assistant) plans meals, builds the shopping list and warns you before food is wasted. Anything that changes your data waits for your OK.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="about-acc">
+        <h3 id="about-acc">Accuracy (measured, not guessed)</h3>
+        <div class="about-stats">
+          <div class="about-stat"><span class="about-num" data-about="emb">—</span><span class="about-cap">ingredient model: cuisine test, 20 cuisines</span></div>
+          <div class="about-stat"><span class="about-num" data-about="cuisine1">—</span><span class="about-cap">cuisine guesser: exact cuisine</span></div>
+          <div class="about-stat"><span class="about-num" data-about="cuisine3">—</span><span class="about-cap">cuisine guesser: right one in top 3</span></div>
+          <div class="about-stat"><span class="about-num" data-about="indian">—</span><span class="about-cap">Indian recipes recognised as Indian</span></div>
+        </div>
+        <p class="muted small">All numbers are 5-fold cross-validation on about 40,000 labelled recipes the models never trained on in that fold. The ingredient model learned from about 2.5 million recipes.</p>
+      </section>
+
+      <section aria-labelledby="about-arch">
+        <h3 id="about-arch">Architecture</h3>
+        <ul class="about-arch">
+          <li><strong>Web app:</strong> Python (Flask) + plain JavaScript, live updates over Socket.IO.</li>
+          <li><strong>Data:</strong> Turso (cloud SQLite) for scans, plans and lists.</li>
+          <li><strong>Our ML:</strong> <span data-about="dim">900</span>-dimension ingredient embeddings (word2vec + FastText + PPMI-SVD) and a cuisine classifier, both trained by us and served in pure Python.</li>
+          <li><strong>External AI:</strong> a vision model for photos and a language model for Chef, through OpenAI-compatible APIs.</li>
+          <li><strong>Hosting:</strong> Vercel, with GitHub Actions for scheduled checks and Telegram alerts.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="about-status">
+        <h3 id="about-status">Live status</h3>
+        <ul id="about-status-list" class="about-status"></ul>
+      </section>
+
+      <section id="about-team" aria-labelledby="about-team-title" hidden>
+        <h3 id="about-team-title">Team</h3>
+        <ul id="about-team-list" class="about-team"></ul>
+      </section>
+
+      <p class="about-foot muted small">
+        <button id="about-tour" class="btn-link" type="button">Replay the quick tour</button>
+      </p>
+    </div>
+  </dialog>
+
+  <!-- ===== First-visit tour (skippable) ===== -->
+  <div id="tour" class="tour glass" role="dialog" aria-modal="false" aria-labelledby="tour-title" hidden>
+    <p class="tour-step muted small" id="tour-count"></p>
+    <h3 id="tour-title" class="tour-title"></h3>
+    <p id="tour-text" class="tour-text"></p>
+    <div class="tour-actions">
+      <button id="tour-skip" class="btn btn-ghost btn-sm" type="button">Skip tour</button>
+      <button id="tour-next" class="btn btn-primary btn-sm" type="button">Next</button>
     </div>
   </div>
 
@@ -780,6 +900,24 @@
   <!-- Socket.IO client for real-time updates. Loaded from CDN; the app degrades to
        manual refresh (its previous behaviour) if this can't load — see initRealtime(). -->
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <!-- Frontend, split by feature. Classic scripts sharing globals: order matters
+       (core first, wiring + startup last). -->
+  <script src="{{ url_for('static', filename='js/core.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/nav.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/scan.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/fridge.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/recipes.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/plan.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/nutrition.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/chef.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cart.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/receipt.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/briefing.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cookmode.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/about.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/wiring.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/startup.js') }}"></script>
 </body>
 </html>
