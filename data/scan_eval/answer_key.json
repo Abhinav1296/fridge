@@ -1,0 +1,89 @@
+{
+ "_comment": "Answer key for the scan accuracy test (scripts/eval_scan.py). Photos live in images/test/ (not committed). Each item: name, count, freshness (fresh / use_soon / spoiled), optional accept = other names that count as right. Closed containers with unknown contents are deliberately not listed. status: 'draft' = written from the generation prompt; 'checked' = corrected against the actual image.",
+ "photos": {
+  "t01.jpg": {"status": "draft", "items": [
+   {"name": "milk", "count": 1, "freshness": "fresh"},
+   {"name": "curd", "count": 1, "freshness": "fresh"},
+   {"name": "tomato", "count": 4, "freshness": "fresh"},
+   {"name": "onion", "count": 3, "freshness": "fresh"},
+   {"name": "capsicum", "count": 1, "freshness": "fresh"},
+   {"name": "spinach", "count": 1, "freshness": "fresh"},
+   {"name": "carrot", "count": 2, "freshness": "fresh"},
+   {"name": "egg", "count": 6, "freshness": "fresh"}
+  ]},
+  "t02.jpg": {"status": "draft", "items": [
+   {"name": "tomato", "count": 3, "freshness": "spoiled"},
+   {"name": "paneer", "count": 1, "freshness": "spoiled"},
+   {"name": "banana", "count": 2, "freshness": "spoiled"},
+   {"name": "cabbage", "count": 1, "freshness": "use_soon"},
+   {"name": "coriander", "count": 1, "freshness": "spoiled"},
+   {"name": "milk", "count": 1, "freshness": "fresh"}
+  ]},
+  "t03.jpg": {"status": "draft", "items": [
+   {"name": "cooked rice", "count": 1, "freshness": "spoiled", "accept": ["rice"]},
+   {"name": "strawberries", "count": 4, "freshness": "spoiled"},
+   {"name": "lemon", "count": 1, "freshness": "spoiled"},
+   {"name": "green chili", "count": 2, "freshness": "fresh"}
+  ]},
+  "t04.jpg": {"status": "draft", "items": [
+   {"name": "potato", "count": 5, "freshness": "fresh"},
+   {"name": "onion", "count": 2, "freshness": "fresh"},
+   {"name": "cauliflower", "count": 1, "freshness": "fresh"},
+   {"name": "butter", "count": 1, "freshness": "fresh"},
+   {"name": "pickle", "count": 1, "freshness": "fresh"},
+   {"name": "egg", "count": 6, "freshness": "fresh"},
+   {"name": "water", "count": 1, "freshness": "fresh"},
+   {"name": "mint", "count": 1, "freshness": "fresh"}
+  ]},
+  "t05.jpg": {"status": "draft", "items": [
+   {"name": "ketchup", "count": 1, "freshness": "fresh"},
+   {"name": "mango pickle", "count": 1, "freshness": "fresh"},
+   {"name": "cheese slices", "count": 1, "freshness": "fresh", "accept": ["cheese"]},
+   {"name": "water", "count": 2, "freshness": "fresh"},
+   {"name": "orange juice", "count": 1, "freshness": "fresh", "accept": ["juice"]},
+   {"name": "soy sauce", "count": 1, "freshness": "fresh"},
+   {"name": "egg", "count": 8, "freshness": "fresh"}
+  ]},
+  "t06.jpg": {"status": "draft", "items": [
+   {"name": "bitter gourd", "count": 1, "freshness": "fresh"},
+   {"name": "okra", "count": 6, "freshness": "fresh"},
+   {"name": "eggplant", "count": 1, "freshness": "fresh"},
+   {"name": "carrot", "count": 3, "freshness": "fresh"},
+   {"name": "methi", "count": 1, "freshness": "fresh"},
+   {"name": "lemon", "count": 2, "freshness": "fresh"},
+   {"name": "ginger", "count": 1, "freshness": "fresh"},
+   {"name": "garlic", "count": 1, "freshness": "fresh"}
+  ]},
+  "t07.jpg": {"status": "draft", "items": [
+   {"name": "banana", "count": 2, "freshness": "use_soon"},
+   {"name": "papaya", "count": 1, "freshness": "fresh"},
+   {"name": "apple", "count": 3, "freshness": "fresh"},
+   {"name": "grapes", "count": 1, "freshness": "fresh"},
+   {"name": "spinach", "count": 1, "freshness": "use_soon"},
+   {"name": "cucumber", "count": 2, "freshness": "fresh"},
+   {"name": "paneer", "count": 1, "freshness": "fresh"},
+   {"name": "milk", "count": 1, "freshness": "fresh"}
+  ]},
+  "t08.jpg": {"status": "draft", "items": [
+   {"name": "dal", "count": 1, "freshness": "fresh", "accept": ["lentil curry", "lentil soup"]},
+   {"name": "rajma", "count": 1, "freshness": "fresh", "accept": ["rajma curry", "kidney beans", "kidney bean curry"]},
+   {"name": "chapati", "count": 4, "freshness": "fresh", "accept": ["roti", "flatbread"]},
+   {"name": "curd", "count": 1, "freshness": "fresh"}
+  ]},
+  "t09.jpg": {"status": "draft", "items": [
+   {"name": "paneer", "count": 1, "freshness": "fresh"},
+   {"name": "curd", "count": 1, "freshness": "fresh"},
+   {"name": "milk", "count": 1, "freshness": "fresh"},
+   {"name": "bread", "count": 1, "freshness": "fresh"},
+   {"name": "egg", "count": 6, "freshness": "fresh"},
+   {"name": "frozen peas", "count": 1, "freshness": "fresh", "accept": ["peas"]},
+   {"name": "jam", "count": 1, "freshness": "fresh"}
+  ]},
+  "t10.jpg": {"status": "draft", "items": [
+   {"name": "onion", "count": 1, "freshness": "fresh"},
+   {"name": "tomato", "count": 2, "freshness": "fresh"},
+   {"name": "lemon", "count": 1, "freshness": "fresh"},
+   {"name": "water", "count": 1, "freshness": "fresh"}
+  ]}
+ }
+}

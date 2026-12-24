@@ -326,17 +326,38 @@ def normalize_ingredient(name: str) -> str:
         if resolved is not None:
             return resolved
 
+    # Exact matches after dropping pack words ("spinach bunch", "bowl of curd") and
+    # leading brand/variety words ("amul milk", "red tomatoes") come BEFORE fuzzy
+    # guessing, which would otherwise snap "red tomatoes" to "crushed_tomatoes".
+    base = core or cleaned
+    unpacked = _strip_pack_words(base)
+    if unpacked and unpacked != base:
+        resolved = _resolve(unpacked) or _strip_brand_prefix(unpacked)
+        if resolved is not None:
+            return resolved
+    branded = _strip_brand_prefix(base)
+    if branded is not None:
+        return branded
+
     snapped = _fuzzy_snap(cleaned)
     if snapped is None and core != cleaned:
         snapped = _fuzzy_snap(core)
     if snapped is not None:
         return snapped
 
-    branded = _strip_brand_prefix(core or cleaned)
-    if branded is not None:
-        return branded
+    return base.replace(" ", "_")
 
-    return (core or cleaned).replace(" ", "_")
+
+# Container / pack words a scan often adds around the food itself.
+_PACK_WORDS = frozenset({
+    "bunch", "bunches", "pouch", "pouches", "packet", "packets", "pack", "bottle", "bottles",
+    "tray", "bowl", "box", "bag", "jar", "tub", "carton", "tin", "block", "slab", "loaf",
+    "container", "of",
+})
+
+
+def _strip_pack_words(text: str) -> str:
+    return " ".join(w for w in text.split() if w not in _PACK_WORDS)
 
 
 def _strip_brand_prefix(text: str) -> str | None:
@@ -344,8 +365,8 @@ def _strip_brand_prefix(text: str) -> str | None:
 
     Drops leading words (brand / marketing names) one at a time until the rest resolves —
     but never drops a word that is itself a recipe ingredient ("chicken drumstick" keeps
-    "chicken"). Only reached for names nothing else recognised, so every name that
-    resolved before resolves exactly as before.
+    "chicken"). Only reached for names that did not resolve directly; it runs before
+    fuzzy typo-snapping, and only returns an exact match for the remaining words.
     """
     words = text.split()
     recipe_tokens = _known_tokens()
