@@ -229,3 +229,42 @@ def test_edit_clamps_counts(client):
                                                        {"name": "Lime", "count": "abc"}]})
     counts = [i["count"] for i in res.get_json()["items"]]
     assert counts == [99, 1]
+
+
+def test_single_photo_keeps_items_the_model_listed_separately():
+    import recommender
+    import scanmerge
+    one = {"items": [{"name": "Red onion", "count": 3}, {"name": "Spring onion", "count": 1}],
+           "unidentified": []}
+    merged = scanmerge.merge_scans([one], recommender.normalize_ingredient)
+    assert [(i["name"], i["count"]) for i in merged["items"]] == [("Red onion", 3), ("Spring onion", 1)]
+
+
+def test_multi_photo_adds_counts_within_a_photo_and_maxes_across():
+    import scanmerge
+    a = {"items": [{"name": "tomato", "count": 3}, {"name": "tomato", "count": 2}]}
+    b = {"items": [{"name": "tomato", "count": 4}]}
+    merged = scanmerge.merge_scans([a, b])
+    assert merged["items"][0]["count"] == 5
+
+
+def test_edit_keeps_unidentified_entries(client):
+    res = client.post("/api/scan/edit", json={
+        "items": [{"name": "Milk", "count": 1}],
+        "unidentified": [{"description": "Foil parcel", "question": "What is inside?"}, "junk"],
+    })
+    assert res.status_code == 200
+    current = client.get("/api/current").get_json()["scan"]
+    assert [u["description"] for u in current["unidentified"]] == ["Foil parcel"]
+
+
+def test_proxy_headers_ignored_when_not_trusted(client, monkeypatch):
+    monkeypatch.setitem(app_module.app.config, "RATE_LIMIT_IN_TESTS", True)
+    monkeypatch.setenv("TRUST_PROXY_HEADERS", "0")
+    app_module._limiter.reset()
+    limit, _ = app_module.security.LIMITS["cuisine"]
+    codes = [client.post("/api/cuisine", json={"ingredients": ["rice"]},
+                         headers={"X-Real-IP": f"10.0.0.{i}"}).status_code
+             for i in range(limit + 1)]
+    app_module._limiter.reset()
+    assert codes[-1] == 429

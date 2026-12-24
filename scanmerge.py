@@ -39,7 +39,17 @@ def merge_scans(
     results: Iterable[Mapping[str, Any]],
     normalize: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
-    """Merge per-photo ``{"items", "unidentified"}`` results into one inventory."""
+    """Merge per-photo ``{"items", "unidentified"}`` results into one inventory.
+
+    A single photo is returned as the model listed it (two different onions stay two
+    lines). Across photos, items with the same canonical ingredient are matched: within
+    one photo their counts add up, and across photos the largest per-photo count is kept.
+    """
+    results = list(results)
+    if len(results) <= 1:
+        only = results[0] if results else {}
+        return {"items": [dict(i) for i in only.get("items") or []],
+                "unidentified": [dict(u) for u in only.get("unidentified") or []]}
     merged: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     unidentified: list[dict[str, Any]] = []
@@ -48,10 +58,22 @@ def merge_scans(
 
     for result in results:
         photos += 1
+        # Same ingredient listed twice in ONE photo (shelf + crisper) → add the counts.
+        per_photo: dict[str, dict[str, Any]] = {}
         for item in result.get("items") or []:
             key = _key(item.get("name", ""), normalize)
             if not key:
                 continue
+            if key in per_photo:
+                seen = per_photo[key]
+                seen["count"] = int(seen.get("count") or 1) + int(item.get("count") or 1)
+                if _FRESHNESS_SEVERITY.get(item.get("freshness", "unknown"), 0) > \
+                        _FRESHNESS_SEVERITY.get(seen.get("freshness", "unknown"), 0):
+                    seen["freshness"] = item.get("freshness")
+                    seen["freshness_confidence"] = item.get("freshness_confidence")
+            else:
+                per_photo[key] = dict(item)
+        for key, item in per_photo.items():
             current = merged.get(key)
             if current is None:
                 merged[key] = {**item, "seen_in": 1}

@@ -150,9 +150,13 @@ def _rate_limit():
             return None
         bucket = "write"
     limit, window = security.LIMITS[bucket]
-    client = security.client_id(
-        request.remote_addr, request.headers.get("X-Forwarded-For"), request.headers.get("X-Real-IP")
-    )
+    if os.environ.get("TRUST_PROXY_HEADERS", "1").strip().lower() in ("0", "false", "no", "off"):
+        client = security.client_id(request.remote_addr, None, None)
+    else:  # behind Vercel's proxy, which sets these headers itself
+        client = security.client_id(
+            request.remote_addr, request.headers.get("X-Forwarded-For"),
+            request.headers.get("X-Real-IP"),
+        )
     wait = _limiter.hit(bucket, client, limit, window)
     if wait is None:
         return None
@@ -478,17 +482,28 @@ def api_scan_edit():
         original = raw.get("original_name")
         if isinstance(original, str) and original.strip() and original.strip().lower() != name.lower():
             pairs.append((original, name))
+    # Keep the "needs your input" entries the scan found; editing items shouldn't drop them.
+    unidentified = []
+    for raw in body.get("unidentified") or []:
+        if isinstance(raw, dict) and len(unidentified) < 50:
+            desc = " ".join(str(raw.get("description", "")).split())[:200]
+            if desc:
+                unidentified.append({
+                    "description": desc,
+                    "question": " ".join(str(raw.get("question", "")).split())[:200],
+                })
     try:
         learned = scanmerge.learn_corrections(_scan_corrections(), pairs)
         if pairs:
             storage.set_state(_CORRECTIONS_KEY, learned)
-        storage.save_scan({"items": items, "unidentified": []}, "edit")
+        storage.save_scan({"items": items, "unidentified": unidentified}, "edit")
     except Exception:  # noqa: BLE001 — report a clean error, never a stack trace
         logger.exception("Failed to save edited scan")
         return jsonify({"error": "Couldn't save your changes right now."}), 500
     _emit_state("inventory", source="edit")
     _refresh_briefing("scan")
-    return jsonify({"items": items, "learned": len(pairs), "corrections": len(learned)})
+    return jsonify({"items": items, "unidentified": unidentified, "learned": len(pairs),
+                    "corrections": len(learned)})
 
 
 @app.get("/api/scan/corrections")

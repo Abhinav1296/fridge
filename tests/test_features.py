@@ -172,3 +172,12 @@ def test_plan_reports_calories_per_meal_and_average():
     cal = plan["metrics"]["calories"]
     assert cal["known_meals"] == len(with_kcal)
     assert cal["total_per_serving"] == sum(m["calories"] for m in with_kcal)
+
+
+def test_single_ingredient_allergy_blocks_its_group():
+    import preferences
+    recipe = {"ingredients": ["rice"], "pantry": ["vanilla"], "contains": ["nuts"]}
+    assert preferences.violations(recipe, {"allergies": ["almonds"]})
+    allowed = preferences.build_filter({"allergies": ["prawns"]})
+    assert not allowed({"ingredients": ["rice"], "contains": ["shellfish"]})
+    assert allowed({"ingredients": ["rice"], "contains": []})

@@ -584,7 +584,7 @@ async function saveEdits() {
     const response = await fetch("/api/scan/edit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ items, unidentified: state.lastScan.unidentified || [] }),
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok) {

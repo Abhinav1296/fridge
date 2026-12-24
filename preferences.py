@@ -224,6 +224,27 @@ _ALLERGY_TO_GROUPS: dict[str, tuple[str, ...]] = {
     "soy": ("soy",), "shellfish": ("shellfish",), "fish": ("fish",), "seafood": ("fish", "shellfish"),
     "sesame": ("sesame",),
 }
+# A single named allergen ("almonds", "prawns") also blocks its group, so a recipe whose
+# raw text mentions it only as a pantry line (almond extract) is still caught.
+_INGREDIENT_TO_GROUP: dict[str, str] = {
+    **{t: "nuts" for t in ("cashew", "almond", "walnut", "pistachio", "hazelnut")},
+    "peanut": "peanut",
+    **{t: "shellfish" for t in ("prawn", "shrimp", "crab")},
+    **{t: "fish" for t in ("tuna", "salmon", "anchovy")},
+    **{t: "soy" for t in ("tofu", "soybean")},
+    **{t: "gluten" for t in ("flour", "bread", "pasta", "noodles", "semolina", "maida")},
+    **{t: "dairy" for t in DAIRY},
+}
+
+
+def _allergy_groups(entry: str) -> tuple[str, ...]:
+    text = str(entry).strip().lower()
+    if text in _ALLERGY_TO_GROUPS:
+        return _ALLERGY_TO_GROUPS[text]
+    groups = {_INGREDIENT_TO_GROUP[t] for t in _expand(text) if t in _INGREDIENT_TO_GROUP}
+    return tuple(sorted(groups))
+
+
 _DIET_BLOCKED_GROUPS: dict[str, tuple[str, ...]] = {
     "vegetarian": ("meat", "fish", "shellfish", "egg"),
     "eggetarian": ("meat", "fish", "shellfish"),
@@ -252,7 +273,7 @@ def _group_violations(recipe: Mapping[str, Any], memory: Mapping[str, Any] | Non
         if hit:
             reasons.append(f"contains {', '.join(sorted(set(hit)))} (household is {diet})")
     for entry in _as_list(memory.get("allergies")):
-        groups = _ALLERGY_TO_GROUPS.get(str(entry).strip().lower(), ())
+        groups = _allergy_groups(entry)
         hit = [g for g in groups if g in contains]
         if hit:
             reasons.append(f"contains {', '.join(hit)} (allergy: {entry})")
