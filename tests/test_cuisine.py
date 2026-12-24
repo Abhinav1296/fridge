@@ -80,8 +80,11 @@ def test_every_recipe_gets_a_cuisine_tag():
     _require_model()
     recipes = recommender.all_recipes()
     tagged = [r for r in recipes if r.get("cuisine")]
-    assert len(tagged) == len(recipes)
-    indian = sum(1 for r in recipes if r["cuisine"] == "indian")
+    untagged = [r for r in recipes if not r.get("cuisine")]
+    # Only everyday curated dishes marked "none" (smoothie, sandwich…) stay unlabelled.
+    assert all(r.get("cuisine_hint") == "none" for r in untagged)
+    assert len(tagged) >= len(recipes) - 10
+    indian = sum(1 for r in recipes if r.get("cuisine") == "indian")
     assert indian / len(recipes) > 0.6
     for r in tagged:
         assert r["cuisine_label"] and r["cuisine_confidence"] in {"source", "high", "medium", "low"}
@@ -137,3 +140,13 @@ def test_api_about_has_no_secrets(client, monkeypatch):
     assert isinstance(data["team"], list)
     assert data["status"]["vision_configured"] is True
     assert data["status"]["vision_models"][0] == {"provider": "example-provider.test", "model": "some/model"}
+
+
+def test_curated_recipes_use_hand_set_cuisines():
+    import recommender
+    by_id = {r["id"]: r for r in recommender.all_recipes()}
+    assert by_id["masala_omelette"]["cuisine"] == "indian"
+    assert by_id["chicken_curry"]["cuisine"] == "indian"
+    assert by_id["veg_hakka_noodles"]["cuisine"] == "chinese"
+    assert by_id["chicken_curry"]["cuisine_confidence"] == "source"
+    assert not by_id["banana_smoothie"].get("cuisine")  # "none": no guess for everyday dishes

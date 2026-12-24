@@ -19,7 +19,8 @@
     "vegetarian"
    ],
    "time_min": 35,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "palak_paneer",
@@ -39,7 +40,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "matar_paneer",
@@ -58,7 +60,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "paneer_bhurji",
@@ -76,7 +79,8 @@
     "vegetarian"
    ],
    "time_min": 15,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "paneer_tikka",
@@ -93,7 +97,8 @@
     "vegetarian"
    ],
    "time_min": 40,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "aloo_gobi",
@@ -112,7 +117,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "aloo_matar",
@@ -129,7 +135,8 @@
     "vegetarian"
    ],
    "time_min": 25,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "mixed_veg_sabzi",
@@ -149,7 +156,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "bhindi_fry",
@@ -164,7 +172,8 @@
     "vegetarian"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "baingan_bharta",
@@ -182,7 +191,8 @@
     "vegetarian"
    ],
    "time_min": 40,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "mushroom_masala",
@@ -201,7 +211,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "dal_tadka",
@@ -220,7 +231,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "spinach_dal",
@@ -237,7 +249,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "rajma_masala",
@@ -255,7 +268,8 @@
     "vegetarian"
    ],
    "time_min": 45,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "chana_masala",
@@ -274,7 +288,8 @@
     "vegetarian"
    ],
    "time_min": 40,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "veg_pulao",
@@ -293,7 +308,8 @@
     "vegetarian"
    ],
    "time_min": 30,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "veg_fried_rice",
@@ -312,7 +328,8 @@
     "vegetarian"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "chinese"
   },
   {
    "id": "curd_rice",
@@ -328,7 +345,8 @@
     "quick"
    ],
    "time_min": 15,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "jeera_rice",
@@ -343,7 +361,8 @@
     "quick"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "veg_hakka_noodles",
@@ -361,7 +380,8 @@
     "vegetarian"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "chinese"
   },
   {
    "id": "tomato_pasta",
@@ -379,7 +399,8 @@
     "vegetarian"
    ],
    "time_min": 25,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "italian"
   },
   {
    "id": "veg_upma",
@@ -397,7 +418,8 @@
     "vegetarian"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "veg_poha",
@@ -416,7 +438,8 @@
     "vegetarian"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "besan_chilla",
@@ -434,7 +457,8 @@
     "vegetarian"
    ],
    "time_min": 15,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "aloo_paratha",
@@ -449,7 +473,8 @@
     "vegetarian"
    ],
    "time_min": 35,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "masala_omelette",
@@ -466,7 +491,8 @@
     "quick"
    ],
    "time_min": 10,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "egg_bhurji",
@@ -482,7 +508,8 @@
     "quick"
    ],
    "time_min": 12,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "veg_sandwich",
@@ -500,7 +527,8 @@
     "vegetarian"
    ],
    "time_min": 10,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "none"
   },
   {
    "id": "grilled_cheese",
@@ -516,7 +544,8 @@
     "vegetarian"
    ],
    "time_min": 10,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "none"
   },
   {
    "id": "tomato_soup",
@@ -532,7 +561,8 @@
     "vegetarian"
    ],
    "time_min": 25,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "none"
   },
   {
    "id": "veg_raita",
@@ -549,7 +579,8 @@
     "vegetarian"
    ],
    "time_min": 10,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "corn_chaat",
@@ -567,7 +598,8 @@
     "vegetarian"
    ],
    "time_min": 15,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "tofu_stir_fry",
@@ -585,7 +617,8 @@
     "vegetarian"
    ],
    "time_min": 20,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "chinese"
   },
   {
    "id": "chicken_curry",
@@ -603,7 +636,8 @@
     "non-veg"
    ],
    "time_min": 45,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "chicken_fried_rice",
@@ -622,7 +656,8 @@
     "non-veg"
    ],
    "time_min": 25,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "chinese"
   },
   {
    "id": "banana_smoothie",
@@ -638,7 +673,8 @@
     "quick"
    ],
    "time_min": 5,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "none"
   },
   {
    "id": "mango_lassi",
@@ -653,7 +689,8 @@
     "quick"
    ],
    "time_min": 5,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "indian"
   },
   {
    "id": "oats_porridge",
@@ -669,7 +706,8 @@
     "quick"
    ],
    "time_min": 10,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "none"
   },
   {
    "id": "fruit_salad",
@@ -686,7 +724,8 @@
     "vegetarian"
    ],
    "time_min": 10,
-   "source": "frost"
+   "source": "frost",
+   "cuisine_hint": "none"
   },
   {
    "id": "akoori_indian_scrambled_eggs",
